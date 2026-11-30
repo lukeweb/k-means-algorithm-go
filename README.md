@@ -118,7 +118,9 @@ if err := kmeans.ValidatePoints(points, k); errors.Is(err, kmeans.ErrNotEnoughPo
 
 ### Custom initializer
 
-Any function matching `InitializeCentroidsFunction` can be used, e.g. for deterministic results in tests:
+Any function matching `InitializeCentroidsFunction` can be used, e.g. for deterministic results in tests.
+It must not modify `points`. It may return centroids that share memory with `points`; `KMeans` copies them,
+so `KMeans` never changes your data:
 
 ```go
 firstK := func(points []kmeans.Point, k int) []kmeans.Point {
@@ -139,9 +141,6 @@ Be aware of the following when using the library in other projects:
 - **No input validation inside `KMeans`** – invalid input (e.g. `k > len(points)`, empty slice) causes a panic.
   Call `ValidatePoints` first.
 - **Fixed number of iterations** – there is no convergence tolerance / early stopping.
-- **Input may be modified** – the built-in initializers return centroids that share memory with the input
-  points; when a cluster becomes empty the centroid is overwritten in place, which also changes the
-  corresponding input point. Pass a copy of your data if you need it unchanged.
 - **`SmartCentroids` may return fewer than `k` centroids** when the dataset has fewer than `k` distinct points;
   `KMeans` then returns fewer centroids as well.
 - **Non-reproducible results** – initializers use the global `math/rand` source; there is no way to pass a seed.

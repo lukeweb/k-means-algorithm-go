@@ -211,3 +211,82 @@ func (s *KmeansSuite) TestHandleEmptyCentroidWithoutPointsIsNoop() {
 
 	s.Equal([]Point{{3, 3}}, centroids)
 }
+
+// aliasingCentroids returns an initializer that returns the input points at the given
+// indexes without copying them, like RandomCentroids and SmartCentroids do.
+func aliasingCentroids(indexes ...int) InitializeCentroidsFunction {
+	return func(points []Point, _ int) []Point {
+		result := make([]Point, len(indexes))
+		for i, idx := range indexes {
+			result[i] = points[idx]
+		}
+
+		return result
+	}
+}
+
+func deepCopy(points []Point) []Point {
+	result := make([]Point, len(points))
+	for i, p := range points {
+		result[i] = append(Point(nil), p...)
+	}
+
+	return result
+}
+
+func (s *KmeansSuite) TestKMeansDoesNotMutateInputOnEmptyCluster() {
+	// Both initial centroids are {0,0}; ties go to index 0, so cluster 1 is empty and
+	// handleEmptyCentroid relocates it to {10,10}. Before the fix this overwrote points[1].
+	points := []Point{{0, 0}, {0, 0}, {10, 10}}
+	original := deepCopy(points)
+
+	centroids, _ := KMeans(points, 2, 2, aliasingCentroids(0, 1))
+
+	s.Equal(original, points, "input points must not be modified")
+	s.Require().Len(centroids, 2)
+}
+
+func (s *KmeansSuite) TestKMeansDoesNotMutateInputWithBuiltInInitializers() {
+	initializers := map[string]InitializeCentroidsFunction{
+		"RandomCentroids": RandomCentroids,
+		"SmartCentroids":  SmartCentroids,
+	}
+
+	for name, initializer := range initializers {
+		// RandomCentroids picks both {0,0} points in about 1 of 3 runs, which empties a cluster.
+		for run := 0; run < 50; run++ {
+			points := []Point{{0, 0}, {0, 0}, {10, 10}}
+			original := deepCopy(points)
+
+			KMeans(points, 2, 3, initializer)
+
+			s.Require().Equal(original, points, "%s, run %d: input points must not be modified", name, run)
+		}
+	}
+}
+
+func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
+	for _, iterations := range []int{0, 1, 5} {
+		points := []Point{{0, 0}, {0, 0}, {10, 10}}
+		original := deepCopy(points)
+
+		centroids, _ := KMeans(points, 3, iterations, aliasingCentroids(0, 1, 2))
+		for _, c := range centroids {
+			for j := range c {
+				c[j] = -1
+			}
+		}
+
+		s.Equal(original, points, "iterations=%d: changing returned centroids must not change input", iterations)
+	}
+}
+
+func (s *KmeansSuite) TestHandleEmptyCentroidDoesNotAliasPoints() {
+	centroids := []Point{{0, 0}, {1, 1}}
+	points := []Point{{0, 0}, {1, 1}, {5, 5}}
+
+	handleEmptyCentroid(1, centroids, points)
+	centroids[1][0] = 99
+
+	s.Equal(Point{5, 5}, points[2], "relocated centroid must be a copy of the point")
+}

@@ -22,7 +22,7 @@ public API stability, correctness, documentation and tests matter more than feat
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
 | `pkg/kmeans/validator.go` | `ValidatePoints` + sentinel `Err*` variables |
-| `pkg/kmeans/math_utils.go` | `distanceSquared`, `mean`, `findMin`, `findMax` (unexported helpers) |
+| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `mean`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
 | `REVIEW.md` | Code review report with known bugs, missing tests and roadmap |
@@ -66,8 +66,9 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 
 ## Known pitfalls (do not rely on / be careful when changing)
 
-- Centroids returned by `RandomCentroids` / `SmartCentroids` alias the input `Point` slices;
-  `handleEmptyCentroid` uses `copy` into them → input data can be mutated.
+- Centroids returned by `RandomCentroids` / `SmartCentroids` alias the input `Point` slices. `KMeans` deep-copies
+  the initializer output (`clonePoints`) and `handleEmptyCentroid` assigns a `clonePoint`, so `KMeans` never
+  modifies its input; keep it that way (never `copy` into a centroid, never return an input slice).
 - `distanceSquared` returns `0` for points of different dimensions instead of failing.
 - `SmartCentroids` may return fewer than `k` centroids for datasets with < k distinct points.
 - `RandomCentroids` panics if `k > len(points)`; `mean`, `findMin`, `findMax` panic on empty input.
