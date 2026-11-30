@@ -1,6 +1,7 @@
 package kmeans
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
@@ -79,6 +80,28 @@ func (s *KmeansSuite) TestFindClosestIndexTieReturnsFirst() {
 	result := findClosestIndex(point, centroids)
 
 	s.Equal(0, result)
+}
+
+func (s *KmeansSuite) TestFindClosestIndexAllDistancesOverflowReturnsFirst() {
+	point := Point{0}
+	centroids := []Point{{-1e200}, {1e200}}
+
+	s.Equal(0, findClosestIndex(point, centroids))
+}
+
+func (s *KmeansSuite) TestFindClosestIndexAllDistancesNaNReturnsFirst() {
+	// Inf - Inf = NaN, so every distance is NaN and no comparison succeeds.
+	point := Point{math.Inf(1)}
+	centroids := []Point{{math.Inf(1)}, {math.Inf(1)}}
+
+	s.Equal(0, findClosestIndex(point, centroids))
+}
+
+func (s *KmeansSuite) TestFindClosestIndexFiniteDistanceBeatsEarlierOverflow() {
+	point := Point{1e200}
+	centroids := []Point{{-1e200}, {1e200}}
+
+	s.Equal(1, findClosestIndex(point, centroids))
 }
 
 func (s *KmeansSuite) TestFindClosestIndexHigherDimensions() {
@@ -170,6 +193,30 @@ func (s *KmeansSuite) TestKMeansAssignmentsHaveValidLengthAndRange() {
 		s.GreaterOrEqual(a, 0, "assignment %d", i)
 		s.Less(a, k, "assignment %d", i)
 	}
+}
+
+func (s *KmeansSuite) TestKMeansDistanceOverflowDoesNotPanic() {
+	points := []Point{{1e200}, {-1e200}, {0}}
+	var centroids []Point
+	var assignments []int
+
+	s.NotPanics(func() {
+		centroids, assignments = KMeans(points, 2, 1, fixedCentroids(Point{1e200}, Point{-1e200}))
+	})
+	s.Len(centroids, 2)
+	s.Len(assignments, 3)
+	for _, assignment := range assignments {
+		s.GreaterOrEqual(assignment, 0)
+		s.Less(assignment, 2)
+	}
+}
+
+func (s *KmeansSuite) TestKMeansMaxFloatValuesDoNotPanic() {
+	points := []Point{{math.MaxFloat64}, {-math.MaxFloat64}, {0}}
+
+	s.NotPanics(func() {
+		KMeans(points, 2, 1, fixedCentroids(Point{math.MaxFloat64}, Point{-math.MaxFloat64}))
+	})
 }
 
 func (s *KmeansSuite) TestKMeansConvergedResultIsStableWithMoreIterations() {

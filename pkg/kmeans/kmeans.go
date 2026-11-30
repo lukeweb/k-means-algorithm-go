@@ -1,9 +1,5 @@
 package kmeans
 
-import (
-	"math"
-)
-
 // Point represents a point in n-dimensional space.
 // Example: [2.5, 3.1, 0.8] is a 3-dimensional point.
 type Point []float64
@@ -55,20 +51,21 @@ func KMeans(points []Point, k, iterations int, initializeCentroids InitializeCen
 // - centroids: a slice of current centroids.
 //
 // Returns:
-// - the index of the nearest centroid. Returns -1 if centroids slice is empty.
+//   - the index of the nearest centroid. Returns -1 if centroids slice is empty.
+//     If distances are all infinite or NaN, returns 0.
 func findClosestIndex(point Point, centroids []Point) int {
 	if len(centroids) == 0 {
 		return -1 // no centroids to compare
 	}
 
-	minDist := math.MaxFloat64
-	closestIndex := -1
+	minDist := distanceSquared(point, centroids[0])
+	closestIndex := 0
 
-	for index, centroid := range centroids {
+	for index, centroid := range centroids[1:] {
 		distance := distanceSquared(point, centroid)
 		if distance < minDist {
 			minDist = distance
-			closestIndex = index
+			closestIndex = index + 1
 		}
 	}
 
