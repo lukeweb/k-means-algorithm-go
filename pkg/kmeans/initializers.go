@@ -5,8 +5,11 @@ import (
 	"math/rand"
 )
 
-// randomCentroids selects k random points from the dataset to serve as initial centroids.
+// RandomCentroids selects k random points from the dataset to serve as initial centroids.
 // It randomly permutes the indices and picks the first k points.
+//
+// It expects input that passes ValidatePoints(points, k) (KMeans checks this before calling it);
+// called directly with k < 0 or k > len(points) it panics.
 func RandomCentroids(points []Point, k int) []Point {
 	centroids := make([]Point, k)
 	// #nosec G404 -- Random permutation of indices
@@ -19,8 +22,12 @@ func RandomCentroids(points []Point, k int) []Point {
 	return centroids
 }
 
-// smartCentroids initializes centroids using the k-means++ method.
+// SmartCentroids initializes centroids using the k-means++ method.
 // It selects centroids that are spread out across the data to improve clustering performance.
+//
+// It returns fewer than k centroids when the dataset has fewer than k distinct points; KMeans then
+// returns ErrInvalidInitialCentroids. It expects input that passes ValidatePoints(points, k)
+// (KMeans checks this before calling it); called directly with no points it panics.
 func SmartCentroids(points []Point, k int) []Point {
 	nPoints := len(points)
 

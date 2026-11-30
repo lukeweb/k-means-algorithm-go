@@ -141,7 +141,8 @@ func twoBlobs() []Point {
 func (s *KmeansSuite) TestKMeansTwoSeparatedBlobs() {
 	points := twoBlobs()
 
-	centroids, assignments := KMeans(points, 2, 10, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	centroids, assignments, err := KMeans(points, 2, 10, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	s.Require().NoError(err)
 
 	s.Equal([]int{0, 0, 0, 1, 1, 1}, assignments)
 	s.Require().Len(centroids, 2)
@@ -152,7 +153,8 @@ func (s *KmeansSuite) TestKMeansTwoSeparatedBlobs() {
 func (s *KmeansSuite) TestKMeansSingleClusterIsMeanOfAllPoints() {
 	points := []Point{{0, 0}, {2, 4}, {4, 8}}
 
-	centroids, assignments := KMeans(points, 1, 5, fixedCentroids(Point{0, 0}))
+	centroids, assignments, err := KMeans(points, 1, 5, fixedCentroids(Point{0, 0}))
+	s.Require().NoError(err)
 
 	s.Equal([]int{0, 0, 0}, assignments)
 	s.Require().Len(centroids, 1)
@@ -162,7 +164,8 @@ func (s *KmeansSuite) TestKMeansSingleClusterIsMeanOfAllPoints() {
 func (s *KmeansSuite) TestKMeansKEqualsNumberOfPointsGivesZeroError() {
 	points := []Point{{0, 0}, {5, 5}, {9, 9}}
 
-	centroids, assignments := KMeans(points, 3, 3, fixedCentroids(points[0], points[1], points[2]))
+	centroids, assignments, err := KMeans(points, 3, 3, fixedCentroids(points[0], points[1], points[2]))
+	s.Require().NoError(err)
 
 	s.Equal([]int{0, 1, 2}, assignments)
 	s.Require().Len(centroids, 3)
@@ -175,7 +178,8 @@ func (s *KmeansSuite) TestKMeansKEqualsNumberOfPointsGivesZeroError() {
 func (s *KmeansSuite) TestKMeansZeroIterationsReturnsInitialCentroids() {
 	points := twoBlobs()
 
-	centroids, assignments := KMeans(points, 2, 0, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	centroids, assignments, err := KMeans(points, 2, 0, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	s.Require().NoError(err)
 
 	s.Equal([]Point{{0, 0}, {10, 10}}, centroids)
 	s.Equal(make([]int, len(points)), assignments, "no assignment step runs, all indexes stay 0")
@@ -185,7 +189,8 @@ func (s *KmeansSuite) TestKMeansAssignmentsHaveValidLengthAndRange() {
 	points := twoBlobs()
 	k := 2
 
-	_, assignments := KMeans(points, k, 10, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	_, assignments, err := KMeans(points, k, 10, fixedCentroids(Point{0, 0}, Point{10, 10}))
+	s.Require().NoError(err)
 
 	s.Len(assignments, len(points))
 
@@ -199,10 +204,12 @@ func (s *KmeansSuite) TestKMeansDistanceOverflowDoesNotPanic() {
 	points := []Point{{1e200}, {-1e200}, {0}}
 	var centroids []Point
 	var assignments []int
+	var err error
 
 	s.NotPanics(func() {
-		centroids, assignments = KMeans(points, 2, 1, fixedCentroids(Point{1e200}, Point{-1e200}))
+		centroids, assignments, err = KMeans(points, 2, 1, fixedCentroids(Point{1e200}, Point{-1e200}))
 	})
+	s.Require().NoError(err, "1e200 is a valid finite value")
 	s.Len(centroids, 2)
 	s.Len(assignments, 3)
 	for _, assignment := range assignments {
@@ -214,17 +221,22 @@ func (s *KmeansSuite) TestKMeansDistanceOverflowDoesNotPanic() {
 func (s *KmeansSuite) TestKMeansMaxFloatValuesDoNotPanic() {
 	points := []Point{{math.MaxFloat64}, {-math.MaxFloat64}, {0}}
 
+	var err error
+
 	s.NotPanics(func() {
-		KMeans(points, 2, 1, fixedCentroids(Point{math.MaxFloat64}, Point{-math.MaxFloat64}))
+		_, _, err = KMeans(points, 2, 1, fixedCentroids(Point{math.MaxFloat64}, Point{-math.MaxFloat64}))
 	})
+	s.NoError(err, "±MaxFloat64 are valid finite values")
 }
 
 func (s *KmeansSuite) TestKMeansConvergedResultIsStableWithMoreIterations() {
 	points := twoBlobs()
 	initializer := fixedCentroids(Point{0, 0}, Point{10, 10})
 
-	fewCentroids, fewAssignments := KMeans(points, 2, 5, initializer)
-	manyCentroids, manyAssignments := KMeans(points, 2, 50, initializer)
+	fewCentroids, fewAssignments, err := KMeans(points, 2, 5, initializer)
+	s.Require().NoError(err)
+	manyCentroids, manyAssignments, err := KMeans(points, 2, 50, initializer)
+	s.Require().NoError(err)
 
 	s.Equal(fewCentroids, manyCentroids)
 	s.Equal(fewAssignments, manyAssignments)
@@ -234,7 +246,8 @@ func (s *KmeansSuite) TestKMeansEmptyClusterIsRelocatedToFarthestPoint() {
 	// Every point is closest to the first centroid, so the second cluster is empty.
 	points := []Point{{0, 0}, {1, 1}, {2, 2}}
 
-	centroids, _ := KMeans(points, 2, 1, fixedCentroids(Point{0, 0}, Point{50, 50}))
+	centroids, _, err := KMeans(points, 2, 1, fixedCentroids(Point{0, 0}, Point{50, 50}))
+	s.Require().NoError(err)
 
 	s.Require().Len(centroids, 2)
 	s.InDeltaSlice(Point{1, 1}, centroids[0], 1e-9, "mean of all points")
@@ -287,7 +300,8 @@ func (s *KmeansSuite) TestKMeansDoesNotMutateInputOnEmptyCluster() {
 	points := []Point{{0, 0}, {0, 0}, {10, 10}}
 	original := deepCopy(points)
 
-	centroids, _ := KMeans(points, 2, 2, aliasingCentroids(0, 1))
+	centroids, _, err := KMeans(points, 2, 2, aliasingCentroids(0, 1))
+	s.Require().NoError(err)
 
 	s.Equal(original, points, "input points must not be modified")
 	s.Require().Len(centroids, 2)
@@ -305,7 +319,8 @@ func (s *KmeansSuite) TestKMeansDoesNotMutateInputWithBuiltInInitializers() {
 			points := []Point{{0, 0}, {0, 0}, {10, 10}}
 			original := deepCopy(points)
 
-			KMeans(points, 2, 3, initializer)
+			_, _, err := KMeans(points, 2, 3, initializer)
+			s.Require().NoError(err, "%s, run %d", name, run)
 
 			s.Require().Equal(original, points, "%s, run %d: input points must not be modified", name, run)
 		}
@@ -317,7 +332,8 @@ func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
 		points := []Point{{0, 0}, {0, 0}, {10, 10}}
 		original := deepCopy(points)
 
-		centroids, _ := KMeans(points, 3, iterations, aliasingCentroids(0, 1, 2))
+		centroids, _, err := KMeans(points, 3, iterations, aliasingCentroids(0, 1, 2))
+		s.Require().NoError(err, "iterations=%d", iterations)
 		for _, c := range centroids {
 			for j := range c {
 				c[j] = -1

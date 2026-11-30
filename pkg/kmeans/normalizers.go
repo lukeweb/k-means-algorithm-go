@@ -7,6 +7,9 @@ package kmeans
 //
 // If max == min (no spread on a given axis), the result is set to 0.
 // This indicates all points have the same value in that dimension.
+//
+// NormalizePoints does not validate its input: points must be non-empty and all have the same
+// number of dimensions (check with ValidatePoints), otherwise it panics.
 func NormalizePoints(points []Point) []Point {
 	normalized := make([]Point, len(points)) // output slice of the same length
 	minValue := findMin(points)              // minimum values per dimension

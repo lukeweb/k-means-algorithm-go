@@ -6,6 +6,10 @@ type Point []float64
 
 // InitializeCentroidsFunction chooses the k initial centroids for KMeans.
 //
+// KMeans only calls it with input that passed ValidatePoints. It must return exactly k
+// finite centroids with the same number of dimensions as the points; otherwise KMeans
+// returns ErrInvalidInitialCentroids.
+//
 // An implementation must not modify points. It may return centroids that share memory
 // with points (RandomCentroids and SmartCentroids do); KMeans copies them before use.
 type InitializeCentroidsFunction func(points []Point, k int) []Point
@@ -15,18 +19,42 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // Parameters:
 // - points: a slice of n-dimensional data points to cluster.
 // - k: the number of clusters to form.
-// - iterations: the maximum number of iterations to run.
+// - iterations: the number of iterations to run (0 returns the initial centroids).
 // - initializeCentroids: a function that initializes the initial cluster centroids.
 //
 // Returns:
 // - centroids: the final positions of the cluster centroids.
 // - assignments: a slice mapping each point to its assigned cluster index.
+// - err: nil on success. Otherwise an error matching (errors.Is) one of the ValidatePoints
+// errors, ErrInvalidIterations, ErrNilInitializer or ErrInvalidInitialCentroids; centroids
+// and assignments are nil in that case.
 //
 // KMeans does not modify points, provided initializeCentroids does not modify them
 // either (see InitializeCentroidsFunction). The centroids returned by initializeCentroids
 // are deep-copied before use, so the returned centroids never share memory with points.
-func KMeans(points []Point, k, iterations int, initializeCentroids InitializeCentroidsFunction) ([]Point, []int) {
-	centroids := clonePoints(initializeCentroids(points, k))
+func KMeans(
+	points []Point,
+	k, iterations int,
+	initializeCentroids InitializeCentroidsFunction,
+) ([]Point, []int, error) {
+	if err := ValidatePoints(points, k); err != nil {
+		return nil, nil, err
+	}
+
+	if iterations < 0 {
+		return nil, nil, ErrInvalidIterations
+	}
+
+	if initializeCentroids == nil {
+		return nil, nil, ErrNilInitializer
+	}
+
+	initial := initializeCentroids(points, k)
+	if err := validateInitialCentroids(initial, k, len(points[0])); err != nil {
+		return nil, nil, err
+	}
+
+	centroids := clonePoints(initial)
 	assignments := make([]int, len(points))
 
 	for iter := 0; iter < iterations; iter++ {
@@ -50,7 +78,7 @@ func KMeans(points []Point, k, iterations int, initializeCentroids InitializeCen
 		}
 	}
 
-	return centroids, assignments
+	return centroids, assignments, nil
 }
 
 // findClosestIndex returns the index of the centroid closest to the given point.
