@@ -3,6 +3,11 @@ package kmeans
 // Point represents a point in n-dimensional space.
 // Example: [2.5, 3.1, 0.8] is a 3-dimensional point.
 type Point []float64
+
+// InitializeCentroidsFunction chooses the k initial centroids for KMeans.
+//
+// An implementation must not modify points. It may return centroids that share memory
+// with points (RandomCentroids and SmartCentroids do); KMeans copies them before use.
 type InitializeCentroidsFunction func(points []Point, k int) []Point
 
 // KMeans performs k-means clustering on the given dataset.
@@ -16,8 +21,12 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // Returns:
 // - centroids: the final positions of the cluster centroids.
 // - assignments: a slice mapping each point to its assigned cluster index.
+//
+// KMeans does not modify points, provided initializeCentroids does not modify them
+// either (see InitializeCentroidsFunction). The centroids returned by initializeCentroids
+// are deep-copied before use, so the returned centroids never share memory with points.
 func KMeans(points []Point, k, iterations int, initializeCentroids InitializeCentroidsFunction) ([]Point, []int) {
-	centroids := initializeCentroids(points, k)
+	centroids := clonePoints(initializeCentroids(points, k))
 	assignments := make([]int, len(points))
 
 	for iter := 0; iter < iterations; iter++ {
@@ -81,8 +90,10 @@ func findClosestIndex(point Point, centroids []Point) int {
 //
 // The centroid is relocated to the data point farthest from it in order
 // to reduce clustering error and allow the algorithm to continue.
+// The new centroid is a copy of that point, so the centroid never shares memory
+// with points and later updates cannot modify the caller's data.
 func handleEmptyCentroid(
-	controlIdx int,
+	centroidIdx int,
 	centroids []Point,
 	points []Point,
 ) {
@@ -92,7 +103,7 @@ func handleEmptyCentroid(
 	)
 
 	for idx, point := range points {
-		d := distanceSquared(point, centroids[controlIdx])
+		d := distanceSquared(point, centroids[centroidIdx])
 		if d > maxDist {
 			maxDist = d
 			furthestPointIdx = idx
@@ -100,6 +111,6 @@ func handleEmptyCentroid(
 	}
 
 	if furthestPointIdx >= 0 {
-		copy(centroids[controlIdx], points[furthestPointIdx])
+		centroids[centroidIdx] = clonePoint(points[furthestPointIdx])
 	}
 }

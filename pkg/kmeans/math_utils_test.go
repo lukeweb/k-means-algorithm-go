@@ -145,3 +145,55 @@ func TestFindMaxPointsValue(t *testing.T) {
 		})
 	}
 }
+
+func TestClonePoint(t *testing.T) {
+	testCases := []struct {
+		name  string
+		point Point
+	}{
+		{"nil", nil},
+		{"empty", Point{}},
+		{"1D", Point{1}},
+		{"3D", Point{1.5, -2, 3}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			clone := clonePoint(testCase.point)
+
+			assert.Equal(t, testCase.point, clone)
+
+			if len(clone) > 0 {
+				clone[0] = 99
+				assert.NotEqual(t, testCase.point[0], clone[0], "clone must not share memory")
+			}
+		})
+	}
+}
+
+func TestClonePoints(t *testing.T) {
+	testCases := []struct {
+		name   string
+		points []Point
+	}{
+		{"nil", nil},
+		{"empty", []Point{}},
+		{"single", []Point{{1, 2}}},
+		{"several with nil point", []Point{{1, 2}, nil, {3}}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			clones := clonePoints(testCase.points)
+
+			assert.Equal(t, testCase.points, clones)
+
+			for i := range clones {
+				if len(clones[i]) > 0 {
+					clones[i][0] = 99
+					assert.NotEqual(t, testCase.points[i][0], clones[i][0], "point %d must not share memory", i)
+				}
+			}
+		})
+	}
+}

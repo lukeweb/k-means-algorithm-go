@@ -1,5 +1,30 @@
 package kmeans
 
+// clonePoint returns a copy of p that does not share memory with it.
+// A nil point stays nil.
+func clonePoint(p Point) Point {
+	if p == nil {
+		return nil
+	}
+
+	return append(make(Point, 0, len(p)), p...)
+}
+
+// clonePoints returns a deep copy of points: both the outer slice and every point are copied.
+// A nil slice stays nil.
+func clonePoints(points []Point) []Point {
+	if points == nil {
+		return nil
+	}
+
+	clones := make([]Point, len(points))
+	for i, p := range points {
+		clones[i] = clonePoint(p)
+	}
+
+	return clones
+}
+
 // distanceSquared calculates the squared Euclidean distance between two n-dimensional points p and q.
 //
 // Formula: Σ (p_i - q_i)^2  for i = 1..n
