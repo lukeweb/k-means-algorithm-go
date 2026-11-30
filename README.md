@@ -190,4 +190,4 @@ detector on every push and pull request to `main`.
 
 ## License
 
-No license file is included yet. Until one is added, the code is not licensed for reuse by others.
+Released under the [MIT License](LICENSE).
