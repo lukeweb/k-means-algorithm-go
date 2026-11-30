@@ -2,18 +2,41 @@ package kmeans
 
 import (
 	"errors"
+	"fmt"
 	"math"
 )
 
+// Sentinel errors returned by ValidatePoints and KMeans. Use errors.Is to check for them;
+// KMeans may wrap ErrInvalidInitialCentroids with details.
 var (
-	ErrNoPoints                  = errors.New("no points provided")
-	ErrNegativeNumberOfClusters  = errors.New("number of clusters must be positive")
-	ErrNotEnoughPoints           = errors.New("not enough points for clusters")
+	// ErrNoPoints is returned when the dataset is empty.
+	ErrNoPoints = errors.New("no points provided")
+	// ErrNegativeNumberOfClusters is returned when k <= 0.
+	ErrNegativeNumberOfClusters = errors.New("number of clusters must be positive")
+	// ErrNotEnoughPoints is returned when the dataset has fewer points than k.
+	ErrNotEnoughPoints = errors.New("not enough points for clusters")
+	// ErrInvalidNumberOfDimensions is returned when the points have zero dimensions.
 	ErrInvalidNumberOfDimensions = errors.New("points must have at least one dimension")
-	ErrInconsistentDimensions    = errors.New("points must all have the same number of dimensions")
-	ErrInvalidNumericValue       = errors.New("points contain invalid numeric values (NaN or Inf)")
+	// ErrInconsistentDimensions is returned when the points do not all have the same number of dimensions.
+	ErrInconsistentDimensions = errors.New("points must all have the same number of dimensions")
+	// ErrInvalidNumericValue is returned when a coordinate is NaN or ±Inf.
+	ErrInvalidNumericValue = errors.New("points contain invalid numeric values (NaN or Inf)")
+	// ErrInvalidIterations is returned by KMeans when the number of iterations is negative.
+	ErrInvalidIterations = errors.New("number of iterations must not be negative")
+	// ErrNilInitializer is returned by KMeans when no centroid initializer is given.
+	ErrNilInitializer = errors.New("centroid initializer must not be nil")
+	// ErrInvalidInitialCentroids is returned by KMeans when the initializer does not return exactly k
+	// finite centroids with the same number of dimensions as the points. SmartCentroids returns fewer
+	// than k centroids when the dataset has fewer than k distinct points.
+	ErrInvalidInitialCentroids = errors.New("initializer returned invalid centroids")
 )
 
+// ValidatePoints checks that points can be clustered into k clusters.
+//
+// The checks run in this order and the first failure is returned:
+// ErrNoPoints, ErrNegativeNumberOfClusters (k <= 0), ErrNotEnoughPoints (len(points) < k),
+// ErrInvalidNumberOfDimensions, ErrInconsistentDimensions, ErrInvalidNumericValue.
+// It returns nil when the input is valid. KMeans calls it automatically.
 func ValidatePoints(points []Point, k int) error {
 	if len(points) == 0 {
 		return ErrNoPoints
@@ -36,12 +59,40 @@ func ValidatePoints(points []Point, k int) error {
 		if len(p) != dim {
 			return ErrInconsistentDimensions
 		}
-		for _, val := range p {
-			if math.IsNaN(val) || math.IsInf(val, 0) {
-				return ErrInvalidNumericValue
-			}
+		if !allFinite(p) {
+			return ErrInvalidNumericValue
 		}
 	}
 
 	return nil
+}
+
+// validateInitialCentroids checks that an initializer returned exactly k finite centroids of dimension dim.
+// The returned error wraps ErrInvalidInitialCentroids.
+func validateInitialCentroids(centroids []Point, k, dim int) error {
+	if len(centroids) != k {
+		return fmt.Errorf("%w: got %d centroids, want %d", ErrInvalidInitialCentroids, len(centroids), k)
+	}
+
+	for i, c := range centroids {
+		if len(c) != dim {
+			return fmt.Errorf("%w: centroid %d has %d dimensions, want %d", ErrInvalidInitialCentroids, i, len(c), dim)
+		}
+		if !allFinite(c) {
+			return fmt.Errorf("%w: centroid %d contains NaN or Inf", ErrInvalidInitialCentroids, i)
+		}
+	}
+
+	return nil
+}
+
+// allFinite reports whether every coordinate of p is neither NaN nor ±Inf.
+func allFinite(p Point) bool {
+	for _, val := range p {
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return false
+		}
+	}
+
+	return true
 }
