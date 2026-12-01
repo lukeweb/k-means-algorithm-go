@@ -35,18 +35,20 @@ func clonePoints(points []Point) []Point {
 // - p: the first n-dimensional point.
 // - q: the second n-dimensional point.
 //
-// Panics if p and q have different dimensions.
-//
 // Returns:
-// - the sum of squared differences between corresponding coordinates.
-func distanceSquared(p, q Point) float64 {
+//   - the sum of squared differences between corresponding coordinates, or an error wrapping
+//     ErrInconsistentDimensions (with both dimensions) when p and q have different dimensions.
+func distanceSquared(p, q Point) (float64, error) {
 	if len(p) != len(q) {
-		panic(fmt.Sprintf(
-			"distanceSquared: dimension mismatch: p has %d dimensions, q has %d dimensions",
-			len(p), len(q),
-		))
+		return 0, fmt.Errorf("%w: %d and %d dimensions", ErrInconsistentDimensions, len(p), len(q))
 	}
 
+	return distanceSquaredSameDim(p, q), nil
+}
+
+// distanceSquaredSameDim is distanceSquared without the dimension check, for hot loops over data whose
+// dimensions were already validated (KMeans, SmartCentroids). p and q must have the same length.
+func distanceSquaredSameDim(p, q Point) float64 {
 	var sum float64 = 0
 	for i := range p {
 		diff := p[i] - q[i]
