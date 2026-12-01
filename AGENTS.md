@@ -17,11 +17,11 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `findClosestIndex`, `handleEmptyCentroid` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `handleEmptyCentroid` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++) |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
-| `pkg/kmeans/validator.go` | `ValidatePoints`, `validateInitialCentroids`, `allFinite` + sentinel `Err*` variables |
+| `pkg/kmeans/validator.go` | `ValidatePoints`, `validateInitialCentroids`, `countDistinctPoints`, `allFinite` + sentinel `Err*` variables |
 | `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `mean`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
@@ -29,14 +29,17 @@ public API stability, correctness, documentation and tests matter more than feat
 
 ## Algorithm flow
 
-1. Validate: `ValidatePoints(points, k)`, `iterations >= 0`, initializer not `nil`; then
+1. Validate: `ValidatePoints(points, k)`, `iterations >= 0`, initializer not `nil`, at least `k` distinct points
+   (`countDistinctPoints`); then
    `initializeCentroids(points, k)` → initial centroids, checked by `validateInitialCentroids` (exactly `k`, same
    dimension, finite). Any failure returns `(nil, nil, err)` with a sentinel error from `validator.go`.
-2. Repeat exactly `iterations` times (no convergence check):
-   - assign each point to the nearest centroid (`findClosestIndex`, squared Euclidean distance, ties → lowest index);
+2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
+   ties → lowest index).
+3. Repeat at most `iterations` times:
    - recompute each centroid as the mean of its points; an empty cluster's centroid is moved to the point
-     farthest from it (`handleEmptyCentroid`).
-3. Return `(centroids, assignments, nil)`.
+     farthest from it (`handleEmptyCentroid`);
+   - reassign all points; stop early if no assignment changed and no cluster was empty (fixed point).
+4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
 
 `KMeans` calls `ValidatePoints` itself. The other exported functions do **not** validate and can panic on
 invalid input (documented in their doc comments).
@@ -73,8 +76,9 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
   the initializer output (`clonePoints`) and `handleEmptyCentroid` assigns a `clonePoint`, so `KMeans` never
   modifies its input; keep it that way (never `copy` into a centroid, never return an input slice).
 - `distanceSquared` panics with both point dimensions in the message when points have different dimensions.
-- `SmartCentroids` may return fewer than `k` centroids for datasets with < k distinct points (`KMeans` turns this
-  into `ErrInvalidInitialCentroids`).
+- `KMeans` rejects datasets with fewer than `k` distinct points (`ErrNotEnoughDistinctPoints`, via
+  `countDistinctPoints`) before calling the initializer. `SmartCentroids` called directly on such data returns `k`
+  centroids with repeats.
 - When called directly, `RandomCentroids` panics if `k > len(points)`; `mean`, `findMin`, `findMax` (and so
   `NormalizePoints`) panic on empty input.
 - Initializers use the global `math/rand` source (not seedable by callers).

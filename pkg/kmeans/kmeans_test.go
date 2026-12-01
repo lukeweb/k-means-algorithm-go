@@ -175,14 +175,60 @@ func (s *KmeansSuite) TestKMeansKEqualsNumberOfPointsGivesZeroError() {
 	}
 }
 
-func (s *KmeansSuite) TestKMeansZeroIterationsReturnsInitialCentroids() {
+func (s *KmeansSuite) TestKMeansZeroIterationsReturnsInitialCentroidsAndNearestAssignments() {
 	points := twoBlobs()
 
 	centroids, assignments, err := KMeans(points, 2, 0, fixedCentroids(Point{0, 0}, Point{10, 10}))
 	s.Require().NoError(err)
 
 	s.Equal([]Point{{0, 0}, {10, 10}}, centroids)
-	s.Equal(make([]int, len(points)), assignments, "no assignment step runs, all indexes stay 0")
+	s.Equal([]int{0, 0, 0, 1, 1, 1}, assignments, "points are assigned to the nearest initial centroid")
+}
+
+// REVIEW.md H3 probe: assignments used to be computed before the last centroid update.
+func (s *KmeansSuite) TestKMeansAssignmentsMatchCentroidsAfterLastUpdate() {
+	points := []Point{{0}, {2}, {3}, {10}}
+
+	centroids, assignments, err := KMeans(points, 2, 1, fixedCentroids(Point{0}, Point{3}))
+	s.Require().NoError(err)
+
+	s.Require().Len(centroids, 2)
+	s.InDeltaSlice(Point{0}, centroids[0], 1e-9)
+	s.InDeltaSlice(Point{5}, centroids[1], 1e-9)
+	s.Equal([]int{0, 0, 1, 1}, assignments, "{2} is nearer to {0} than to {5}")
+}
+
+func (s *KmeansSuite) TestKMeansEveryAssignmentIsTheNearestReturnedCentroid() {
+	points := make([]Point, 40)
+	for i := range points {
+		points[i] = Point{float64(i * 7 % 13), float64(i * 5 % 11), float64(i * 3 % 7)}
+	}
+
+	for _, iterations := range []int{0, 1, 2, 3, 5, 100} {
+		for _, k := range []int{1, 2, 3, 5} {
+			centroids, assignments, err := KMeans(points, k, iterations, fixedCentroids(points[:k]...))
+			s.Require().NoError(err, "iterations=%d k=%d", iterations, k)
+
+			for i, p := range points {
+				s.Equal(findClosestIndex(p, centroids), assignments[i],
+					"iterations=%d k=%d point %d %v", iterations, k, i, p)
+			}
+		}
+	}
+}
+
+func (s *KmeansSuite) TestKMeansKeepsIteratingAfterEmptyCluster() {
+	// The second centroid starts far away, so its cluster is empty in the first update.
+	points := []Point{{0, 0}, {1, 1}, {2, 2}, {9, 9}, {10, 10}}
+
+	centroids, assignments, err := KMeans(points, 2, 20, fixedCentroids(Point{0, 0}, Point{100, 100}))
+	s.Require().NoError(err)
+
+	s.Require().Len(centroids, 2)
+	s.Equal(assignments[0], assignments[1])
+	s.Equal(assignments[1], assignments[2])
+	s.Equal(assignments[3], assignments[4])
+	s.NotEqual(assignments[0], assignments[3], "both clusters end up used")
 }
 
 func (s *KmeansSuite) TestKMeansAssignmentsHaveValidLengthAndRange() {
@@ -329,7 +375,8 @@ func (s *KmeansSuite) TestKMeansDoesNotMutateInputWithBuiltInInitializers() {
 
 func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
 	for _, iterations := range []int{0, 1, 5} {
-		points := []Point{{0, 0}, {0, 0}, {10, 10}}
+		// Initial centroids {0,0},{0,0},{10,10} leave cluster 1 empty, so handleEmptyCentroid runs.
+		points := []Point{{0, 0}, {0, 0}, {10, 10}, {20, 20}}
 		original := deepCopy(points)
 
 		centroids, _, err := KMeans(points, 3, iterations, aliasingCentroids(0, 1, 2))

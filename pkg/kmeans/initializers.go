@@ -25,8 +25,9 @@ func RandomCentroids(points []Point, k int) []Point {
 // SmartCentroids initializes centroids using the k-means++ method.
 // It selects centroids that are spread out across the data to improve clustering performance.
 //
-// It returns fewer than k centroids when the dataset has fewer than k distinct points; KMeans then
-// returns ErrInvalidInitialCentroids. It expects input that passes ValidatePoints(points, k)
+// It always returns exactly k centroids. When the dataset has fewer than k distinct points, the
+// remaining centroids repeat ones already chosen (KMeans rejects such data with
+// ErrNotEnoughDistinctPoints before calling it). It expects input that passes ValidatePoints(points, k)
 // (KMeans checks this before calling it); called directly with no points it panics.
 func SmartCentroids(points []Point, k int) []Point {
 	nPoints := len(points)
@@ -57,6 +58,11 @@ func SmartCentroids(points []Point, k int) []Point {
 		}
 
 		if total == 0 {
+			// Fewer than k distinct points: repeat the chosen centroids to return exactly k.
+			for i := 0; len(centroids) < k; i++ {
+				centroids = append(centroids, centroids[i])
+			}
+
 			break
 		}
 

@@ -1,5 +1,7 @@
 package kmeans
 
+import "fmt"
+
 // Point represents a point in n-dimensional space.
 // Example: [2.5, 3.1, 0.8] is a 3-dimensional point.
 type Point []float64
@@ -19,15 +21,18 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // Parameters:
 // - points: a slice of n-dimensional data points to cluster.
 // - k: the number of clusters to form.
-// - iterations: the number of iterations to run (0 returns the initial centroids).
+// - iterations: the maximum number of centroid updates. KMeans stops earlier once an update changes
+// no assignment and leaves no cluster empty (the centroids can no longer move). 0 returns the
+// initial centroids.
 // - initializeCentroids: a function that initializes the initial cluster centroids.
 //
 // Returns:
 // - centroids: the final positions of the cluster centroids.
-// - assignments: a slice mapping each point to its assigned cluster index.
+// - assignments: for each point, the index of its nearest returned centroid (ties → lowest index).
 // - err: nil on success. Otherwise an error matching (errors.Is) one of the ValidatePoints
-// errors, ErrInvalidIterations, ErrNilInitializer or ErrInvalidInitialCentroids; centroids
-// and assignments are nil in that case.
+// errors, ErrInvalidIterations, ErrNilInitializer, ErrNotEnoughDistinctPoints (fewer than k
+// distinct points; checked before initializeCentroids is called) or ErrInvalidInitialCentroids;
+// centroids and assignments are nil in that case.
 //
 // KMeans does not modify points, provided initializeCentroids does not modify them
 // either (see InitializeCentroidsFunction). The centroids returned by initializeCentroids
@@ -49,6 +54,10 @@ func KMeans(
 		return nil, nil, ErrNilInitializer
 	}
 
+	if distinct := countDistinctPoints(points, k); distinct < k {
+		return nil, nil, fmt.Errorf("%w: %d distinct points, k=%d", ErrNotEnoughDistinctPoints, distinct, k)
+	}
+
 	initial := initializeCentroids(points, k)
 	if err := validateInitialCentroids(initial, k, len(points[0])); err != nil {
 		return nil, nil, err
@@ -56,29 +65,48 @@ func KMeans(
 
 	centroids := clonePoints(initial)
 	assignments := make([]int, len(points))
+	assignPoints(points, centroids, assignments)
 
 	for iter := 0; iter < iterations; iter++ {
-		// Create empty clusters
 		clusters := make([][]Point, k)
-
-		// Assign each point to the nearest centroid
 		for i, point := range points {
-			closestIndex := findClosestIndex(point, centroids)
-			clusters[closestIndex] = append(clusters[closestIndex], point)
-			assignments[i] = closestIndex
+			clusters[assignments[i]] = append(clusters[assignments[i]], point)
 		}
 
 		// Update centroids by calculating the mean of assigned points
+		hadEmptyCluster := false
 		for j := range centroids {
 			if len(clusters[j]) > 0 {
 				centroids[j] = mean(clusters[j])
 			} else {
+				hadEmptyCluster = true
 				handleEmptyCentroid(j, centroids, points)
 			}
+		}
+
+		// Reassign after every update, so the returned assignments always match the returned centroids.
+		// Unchanged assignments without an empty cluster mean the next update gives the same centroids.
+		if changed := assignPoints(points, centroids, assignments); !changed && !hadEmptyCluster {
+			break
 		}
 	}
 
 	return centroids, assignments, nil
+}
+
+// assignPoints sets assignments[i] to the index of the centroid nearest to points[i]
+// and reports whether any assignment changed.
+func assignPoints(points, centroids []Point, assignments []int) bool {
+	changed := false
+
+	for i, point := range points {
+		if closest := findClosestIndex(point, centroids); closest != assignments[i] {
+			assignments[i] = closest
+			changed = true
+		}
+	}
+
+	return changed
 }
 
 // findClosestIndex returns the index of the centroid closest to the given point.
