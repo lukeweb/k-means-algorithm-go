@@ -15,7 +15,8 @@ package kmeans
 //	SSE = Σ ||x_i - c_{a_i}||^2
 //
 // CalculateSSE does not validate its input: assignments must have at least len(points) entries,
-// each in [0, len(centroids)), otherwise it panics. Use it with the output of KMeans.
+// each in [0, len(centroids)), and each point must have the same dimensions as its assigned centroid;
+// otherwise it panics. Use it with the output of KMeans.
 func CalculateSSE(points, centroids []Point, assignments []int) float64 {
 	sse := 0.0
 

@@ -1,5 +1,7 @@
 package kmeans
 
+import "fmt"
+
 // clonePoint returns a copy of p that does not share memory with it.
 // A nil point stays nil.
 func clonePoint(p Point) Point {
@@ -33,11 +35,16 @@ func clonePoints(points []Point) []Point {
 // - p: the first n-dimensional point.
 // - q: the second n-dimensional point.
 //
+// Panics if p and q have different dimensions.
+//
 // Returns:
 // - the sum of squared differences between corresponding coordinates.
 func distanceSquared(p, q Point) float64 {
 	if len(p) != len(q) {
-		return 0
+		panic(fmt.Sprintf(
+			"distanceSquared: dimension mismatch: p has %d dimensions, q has %d dimensions",
+			len(p), len(q),
+		))
 	}
 
 	var sum float64 = 0

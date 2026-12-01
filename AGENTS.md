@@ -72,7 +72,7 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 - Centroids returned by `RandomCentroids` / `SmartCentroids` alias the input `Point` slices. `KMeans` deep-copies
   the initializer output (`clonePoints`) and `handleEmptyCentroid` assigns a `clonePoint`, so `KMeans` never
   modifies its input; keep it that way (never `copy` into a centroid, never return an input slice).
-- `distanceSquared` returns `0` for points of different dimensions instead of failing.
+- `distanceSquared` panics with both point dimensions in the message when points have different dimensions.
 - `SmartCentroids` may return fewer than `k` centroids for datasets with < k distinct points (`KMeans` turns this
   into `ErrInvalidInitialCentroids`).
 - When called directly, `RandomCentroids` panics if `k > len(points)`; `mean`, `findMin`, `findMax` (and so

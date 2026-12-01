@@ -1,6 +1,7 @@
 package kmeans
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,8 +28,6 @@ var distanceTestsCases = []struct {
 	{"1D: same", Point{7}, Point{7}, 0.0},
 	{"fractional values", Point{0.5, 0.5}, Point{1.5, 2.5}, 5.0},
 	{"empty points", Point{}, Point{}, 0.0},
-	// Documents current behavior (REVIEW.md, H2): mismatched dimensions yield 0.
-	{"mismatched dimensions return 0", Point{1, 2}, Point{100}, 0.0},
 }
 
 var meanTestsCases = []struct {
@@ -103,6 +102,26 @@ func TestDistanceCalculation(t *testing.T) {
 			actual := distanceSquared(testCase.p, testCase.q)
 
 			assert.InDelta(t, testCase.expected, actual, 1e-9)
+		})
+	}
+}
+
+func TestDistanceSquaredPanicsOnMismatchedDimensions(t *testing.T) {
+	testCases := []struct {
+		name string
+		p, q Point
+	}{
+		{"p has more dimensions", Point{1, 2}, Point{100}},
+		{"q has more dimensions", Point{100}, Point{1, 2}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.PanicsWithValue(t,
+				"distanceSquared: dimension mismatch: p has "+
+					strconv.Itoa(len(testCase.p))+" dimensions, q has "+strconv.Itoa(len(testCase.q))+" dimensions",
+				func() { distanceSquared(testCase.p, testCase.q) },
+			)
 		})
 	}
 }
