@@ -201,6 +201,14 @@ func (s *InitializersSuite) TestSmartCentroidsFewerDistinctPointsThanKReturnsKWi
 	}
 }
 
+func (s *InitializersSuite) TestSmartCentroidsMixedDimensionsReturnsNilWithoutPanicking() {
+	points := []kmeans.Point{{1, 1}, {2, 2, 2}, {3, 3}}
+
+	var centroids []kmeans.Point
+	s.Require().NotPanics(func() { centroids = kmeans.SmartCentroids(points, 2) })
+	s.Nil(centroids)
+}
+
 func (s *InitializersSuite) TestSmartCentroidsPicksOneCentroidFromEachFarApartGroup() {
 	const far = 1e6
 

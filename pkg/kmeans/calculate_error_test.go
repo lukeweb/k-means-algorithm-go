@@ -23,7 +23,8 @@ func (s *CalculateErrorSuite) TestCalculatingSSE_2DPerfectClustering() {
 	assignments := []int{0, 0}
 	expected := 0.0
 
-	actual := kmeans.CalculateSSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateSSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
@@ -33,7 +34,8 @@ func (s *CalculateErrorSuite) TestCalculatingSSE_2DSimpleError() {
 	assignments := []int{0, 0}
 	expected := 4.0
 
-	actual := kmeans.CalculateSSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateSSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
@@ -43,7 +45,8 @@ func (s *CalculateErrorSuite) TestCalculatingSSE_3DTwoClusters() {
 	assignments := []int{0, 0, 1}
 	expected := 18.0 // 3 + 12 + 3
 
-	actual := kmeans.CalculateSSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateSSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
@@ -53,7 +56,8 @@ func (s *CalculateErrorSuite) TestCalculatingMSE_2DPerfectClustering() {
 	assignments := []int{0, 0}
 	expected := 0.0
 
-	actual := kmeans.CalculateMSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateMSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
@@ -63,7 +67,8 @@ func (s *CalculateErrorSuite) TestCalculatingMSE_2DUniformError() {
 	assignments := []int{0, 0}
 	expected := 2.0
 
-	actual := kmeans.CalculateMSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateMSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
@@ -73,20 +78,74 @@ func (s *CalculateErrorSuite) TestCalculatingMSE_3DTwoClusters() {
 	assignments := []int{0, 0, 1}
 	expected := 6.0 // SSE 18 / 3 points
 
-	actual := kmeans.CalculateMSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateMSE(points, centroids, assignments)
+	s.Require().NoError(err)
 	s.InDelta(expected, actual, 1e-9)
 }
 
 func (s *CalculateErrorSuite) TestCalculatingSSE_EmptyInputIsZero() {
-	actual := kmeans.CalculateSSE(nil, nil, nil)
+	actual, err := kmeans.CalculateSSE(nil, nil, nil)
+	s.Require().NoError(err)
 
 	s.InDelta(0.0, actual, 1e-9)
 }
 
-func (s *CalculateErrorSuite) TestCalculatingMSE_EmptyInputIsNaN() {
-	actual := kmeans.CalculateMSE(nil, nil, nil)
+func (s *CalculateErrorSuite) TestCalculatingMSE_EmptyInputReturnsErrNoPoints() {
+	actual, err := kmeans.CalculateMSE(nil, nil, nil)
 
-	s.True(math.IsNaN(actual), "expected NaN, got %v", actual)
+	s.Require().ErrorIs(err, kmeans.ErrNoPoints)
+	s.Zero(actual)
+}
+
+func (s *CalculateErrorSuite) TestInvalidInputReturnsErrorWithoutPanicking() {
+	points := []kmeans.Point{{0, 0}, {2, 2}}
+	centroids := []kmeans.Point{{1, 1}, {5, 5}}
+
+	testCases := []struct {
+		name        string
+		points      []kmeans.Point
+		centroids   []kmeans.Point
+		assignments []int
+		want        error
+		details     string
+	}{
+		{"too few assignments", points, centroids, []int{0}, kmeans.ErrInvalidAssignments, "1 assignments for 2 points"},
+		{"too many assignments", points, centroids, []int{0, 1, 1},
+			kmeans.ErrInvalidAssignments, "3 assignments for 2 points"},
+		{"negative assignment", points, centroids, []int{0, -1}, kmeans.ErrInvalidAssignments, "centroid -1, want [0, 2)"},
+		{"assignment out of range", points, centroids, []int{2, 0}, kmeans.ErrInvalidAssignments, "centroid 2, want [0, 2)"},
+		{"no centroids", points, nil, []int{0, 0}, kmeans.ErrInvalidAssignments, "centroid 0, want [0, 0)"},
+		{"point has more dimensions", []kmeans.Point{{1, 1}, {1, 2, 3}}, centroids, []int{0, 1},
+			kmeans.ErrInconsistentDimensions, "point 1 and centroid 1: points must all have the same number of " +
+				"dimensions: 3 and 2 dimensions"},
+		{"centroid has fewer dimensions", points, []kmeans.Point{{1, 1}, {100}}, []int{0, 1},
+			kmeans.ErrInconsistentDimensions, "point 1 and centroid 1"},
+		{"NaN in point", []kmeans.Point{{0, 0}, {math.NaN(), 2}}, centroids, []int{0, 0},
+			kmeans.ErrInvalidNumericValue, "point 1 or its centroid 0"},
+		{"+Inf in point", []kmeans.Point{{math.Inf(1), 0}, {2, 2}}, centroids, []int{0, 0},
+			kmeans.ErrInvalidNumericValue, "point 0 or its centroid 0"},
+		{"-Inf in assigned centroid", points, []kmeans.Point{{1, 1}, {math.Inf(-1), 5}}, []int{0, 1},
+			kmeans.ErrInvalidNumericValue, "point 1 or its centroid 1"},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			var (
+				sse, mse       float64
+				sseErr, mseErr error
+			)
+
+			s.Require().NotPanics(func() {
+				sse, sseErr = kmeans.CalculateSSE(tc.points, tc.centroids, tc.assignments)
+				mse, mseErr = kmeans.CalculateMSE(tc.points, tc.centroids, tc.assignments)
+			})
+			s.Require().ErrorIs(sseErr, tc.want)
+			s.Require().ErrorIs(mseErr, tc.want)
+			s.Contains(sseErr.Error(), tc.details)
+			s.Zero(sse)
+			s.Zero(mse)
+		})
+	}
 }
 
 func (s *CalculateErrorSuite) TestCalculatingSSE_2DMultipleClusters() {
@@ -94,7 +153,8 @@ func (s *CalculateErrorSuite) TestCalculatingSSE_2DMultipleClusters() {
 	centroids := []kmeans.Point{{0, 1}, {10, 12}}
 	assignments := []int{0, 0, 1, 1}
 
-	actual := kmeans.CalculateSSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateSSE(points, centroids, assignments)
+	s.Require().NoError(err)
 
 	s.InDelta(10.0, actual, 1e-9) // 1 + 1 + 4 + 4
 }
@@ -104,7 +164,8 @@ func (s *CalculateErrorSuite) TestCalculatingMSE_2DMultipleClusters() {
 	centroids := []kmeans.Point{{0, 1}, {10, 12}}
 	assignments := []int{0, 0, 1, 1}
 
-	actual := kmeans.CalculateMSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateMSE(points, centroids, assignments)
+	s.Require().NoError(err)
 
 	s.InDelta(2.5, actual, 1e-9)
 }
@@ -114,7 +175,8 @@ func (s *CalculateErrorSuite) TestCalculatingSSE_1D() {
 	centroids := []kmeans.Point{{2}, {8}}
 	assignments := []int{0, 0, 1}
 
-	actual := kmeans.CalculateSSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateSSE(points, centroids, assignments)
+	s.Require().NoError(err)
 
 	s.InDelta(2.0, actual, 1e-9)
 }
@@ -124,7 +186,8 @@ func (s *CalculateErrorSuite) TestCalculatingMSE_1D() {
 	centroids := []kmeans.Point{{2}, {8}}
 	assignments := []int{0, 0, 1}
 
-	actual := kmeans.CalculateMSE(points, centroids, assignments)
+	actual, err := kmeans.CalculateMSE(points, centroids, assignments)
+	s.Require().NoError(err)
 
 	s.InDelta(2.0/3.0, actual, 1e-9)
 }

@@ -27,8 +27,6 @@ var distanceTestsCases = []struct {
 	{"1D: same", Point{7}, Point{7}, 0.0},
 	{"fractional values", Point{0.5, 0.5}, Point{1.5, 2.5}, 5.0},
 	{"empty points", Point{}, Point{}, 0.0},
-	// Documents current behavior (REVIEW.md, H2): mismatched dimensions yield 0.
-	{"mismatched dimensions return 0", Point{1, 2}, Point{100}, 0.0},
 }
 
 var meanTestsCases = []struct {
@@ -100,9 +98,32 @@ var maxTestCases = []struct {
 func TestDistanceCalculation(t *testing.T) {
 	for _, testCase := range distanceTestsCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			actual := distanceSquared(testCase.p, testCase.q)
+			actual, err := distanceSquared(testCase.p, testCase.q)
 
+			assert.NoError(t, err)
 			assert.InDelta(t, testCase.expected, actual, 1e-9)
+		})
+	}
+}
+
+func TestDistanceSquaredReturnsErrorOnMismatchedDimensions(t *testing.T) {
+	testCases := []struct {
+		name    string
+		p, q    Point
+		details string
+	}{
+		{"p has more dimensions", Point{1, 2}, Point{100}, "2 and 1 dimensions"},
+		{"q has more dimensions", Point{100}, Point{1, 2}, "1 and 2 dimensions"},
+		{"one point is empty", Point{}, Point{1}, "0 and 1 dimensions"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			actual, err := distanceSquared(testCase.p, testCase.q)
+
+			assert.ErrorIs(t, err, ErrInconsistentDimensions)
+			assert.ErrorContains(t, err, testCase.details)
+			assert.Zero(t, actual)
 		})
 	}
 }

@@ -123,11 +123,11 @@ func findClosestIndex(point Point, centroids []Point) int {
 		return -1 // no centroids to compare
 	}
 
-	minDist := distanceSquared(point, centroids[0])
+	minDist := distanceSquaredSameDim(point, centroids[0])
 	closestIndex := 0
 
 	for index, centroid := range centroids[1:] {
-		distance := distanceSquared(point, centroid)
+		distance := distanceSquaredSameDim(point, centroid)
 		if distance < minDist {
 			minDist = distance
 			closestIndex = index + 1
@@ -159,7 +159,7 @@ func handleEmptyCentroid(
 	)
 
 	for idx, point := range points {
-		d := distanceSquared(point, centroids[centroidIdx])
+		d := distanceSquaredSameDim(point, centroids[centroidIdx])
 		if d > maxDist {
 			maxDist = d
 			furthestPointIdx = idx

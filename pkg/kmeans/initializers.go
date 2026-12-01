@@ -22,15 +22,30 @@ func RandomCentroids(points []Point, k int) []Point {
 	return centroids
 }
 
+// sameDimensions reports whether all points have the same number of dimensions.
+func sameDimensions(points []Point) bool {
+	for _, p := range points {
+		if len(p) != len(points[0]) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // SmartCentroids initializes centroids using the k-means++ method.
 // It selects centroids that are spread out across the data to improve clustering performance.
 //
 // It always returns exactly k centroids. When the dataset has fewer than k distinct points, the
 // remaining centroids repeat ones already chosen (KMeans rejects such data with
 // ErrNotEnoughDistinctPoints before calling it). It expects input that passes ValidatePoints(points, k)
-// (KMeans checks this before calling it); called directly with no points it panics.
+// (KMeans checks this before calling it); called directly it returns nil when the points do not all have
+// the same number of dimensions, and panics when there are no points.
 func SmartCentroids(points []Point, k int) []Point {
 	nPoints := len(points)
+	if !sameDimensions(points) {
+		return nil
+	}
 
 	// Initialize centroids slice
 	centroids := make([]Point, 0, k)
@@ -48,7 +63,7 @@ func SmartCentroids(points []Point, k int) []Point {
 		for i, point := range points {
 			minDistance := math.MaxFloat64
 			for _, centroid := range centroids {
-				d := distanceSquared(point, centroid)
+				d := distanceSquaredSameDim(point, centroid)
 				if d < minDistance {
 					minDistance = d
 				}

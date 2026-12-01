@@ -1,5 +1,7 @@
 package kmeans
 
+import "fmt"
+
 // clonePoint returns a copy of p that does not share memory with it.
 // A nil point stays nil.
 func clonePoint(p Point) Point {
@@ -34,12 +36,19 @@ func clonePoints(points []Point) []Point {
 // - q: the second n-dimensional point.
 //
 // Returns:
-// - the sum of squared differences between corresponding coordinates.
-func distanceSquared(p, q Point) float64 {
+//   - the sum of squared differences between corresponding coordinates, or an error wrapping
+//     ErrInconsistentDimensions (with both dimensions) when p and q have different dimensions.
+func distanceSquared(p, q Point) (float64, error) {
 	if len(p) != len(q) {
-		return 0
+		return 0, fmt.Errorf("%w: %d and %d dimensions", ErrInconsistentDimensions, len(p), len(q))
 	}
 
+	return distanceSquaredSameDim(p, q), nil
+}
+
+// distanceSquaredSameDim is distanceSquared without the dimension check, for hot loops over data whose
+// dimensions were already validated (KMeans, SmartCentroids). p and q must have the same length.
+func distanceSquaredSameDim(p, q Point) float64 {
 	var sum float64 = 0
 	for i := range p {
 		diff := p[i] - q[i]

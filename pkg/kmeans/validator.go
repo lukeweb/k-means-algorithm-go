@@ -7,8 +7,8 @@ import (
 	"math"
 )
 
-// Sentinel errors returned by ValidatePoints and KMeans. Use errors.Is to check for them;
-// KMeans may wrap ErrInvalidInitialCentroids with details.
+// Sentinel errors returned by ValidatePoints, KMeans, CalculateSSE and CalculateMSE. Use errors.Is to
+// check for them; they may be wrapped with details.
 var (
 	// ErrNoPoints is returned when the dataset is empty.
 	ErrNoPoints = errors.New("no points provided")
@@ -18,10 +18,15 @@ var (
 	ErrNotEnoughPoints = errors.New("not enough points for clusters")
 	// ErrInvalidNumberOfDimensions is returned when the points have zero dimensions.
 	ErrInvalidNumberOfDimensions = errors.New("points must have at least one dimension")
-	// ErrInconsistentDimensions is returned when the points do not all have the same number of dimensions.
+	// ErrInconsistentDimensions is returned when the points do not all have the same number of dimensions,
+	// or by CalculateSSE when a point and its assigned centroid have different dimensions.
 	ErrInconsistentDimensions = errors.New("points must all have the same number of dimensions")
-	// ErrInvalidNumericValue is returned when a coordinate is NaN or ±Inf.
+	// ErrInvalidNumericValue is returned when a coordinate is NaN or ±Inf (by ValidatePoints, CalculateSSE
+	// and CalculateMSE).
 	ErrInvalidNumericValue = errors.New("points contain invalid numeric values (NaN or Inf)")
+	// ErrInvalidAssignments is returned by CalculateSSE and CalculateMSE when assignments does not have
+	// exactly one entry per point, or an entry is not a valid centroid index.
+	ErrInvalidAssignments = errors.New("assignments do not match points and centroids")
 	// ErrInvalidIterations is returned by KMeans when the number of iterations is negative.
 	ErrInvalidIterations = errors.New("number of iterations must not be negative")
 	// ErrNilInitializer is returned by KMeans when no centroid initializer is given.

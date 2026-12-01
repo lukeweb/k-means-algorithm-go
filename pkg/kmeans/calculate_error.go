@@ -1,5 +1,7 @@
 package kmeans
 
+import "fmt"
+
 // CalculateSSE calculates the total within-cluster sum of squared errors (SSE).
 //
 // Arguments:
@@ -8,25 +10,44 @@ package kmeans
 //   - assignments: index of the centroid assigned to each point
 //
 // Returns:
-//   - SSE: float64, the total error measuring compactness of clusters
+//   - SSE: float64, the total error measuring compactness of clusters (0 for no points)
+//   - err: nil on success; otherwise an error matching (errors.Is) ErrInvalidAssignments
+//     (assignments must have exactly len(points) entries, each in [0, len(centroids))) or
+//     ErrInconsistentDimensions (a point and its assigned centroid differ in dimensions) or
+//     ErrInvalidNumericValue (a point or its assigned centroid contains NaN or ±Inf), and SSE is 0.
 //
 // Formula:
 //
 //	SSE = Σ ||x_i - c_{a_i}||^2
 //
-// CalculateSSE does not validate its input: assignments must have at least len(points) entries,
-// each in [0, len(centroids)), otherwise it panics. Use it with the output of KMeans.
-func CalculateSSE(points, centroids []Point, assignments []int) float64 {
-	sse := 0.0
-
-	// Iterate over all points
-	for i, point := range points {
-		centroid := centroids[assignments[i]]    // Get the assigned centroid
-		dist := distanceSquared(point, centroid) // Squared Euclidean distance between point and centroid
-		sse += dist                              // Add the squared distance to the total error
+// CalculateSSE never panics.
+func CalculateSSE(points, centroids []Point, assignments []int) (float64, error) {
+	if len(assignments) != len(points) {
+		return 0, fmt.Errorf("%w: %d assignments for %d points", ErrInvalidAssignments, len(assignments), len(points))
 	}
 
-	return sse
+	sse := 0.0
+
+	for i, point := range points {
+		assigned := assignments[i]
+		if assigned < 0 || assigned >= len(centroids) {
+			return 0, fmt.Errorf("%w: point %d is assigned to centroid %d, want [0, %d)",
+				ErrInvalidAssignments, i, assigned, len(centroids))
+		}
+
+		if !allFinite(point) || !allFinite(centroids[assigned]) {
+			return 0, fmt.Errorf("%w: point %d or its centroid %d", ErrInvalidNumericValue, i, assigned)
+		}
+
+		dist, err := distanceSquared(point, centroids[assigned])
+		if err != nil {
+			return 0, fmt.Errorf("point %d and centroid %d: %w", i, assigned, err)
+		}
+
+		sse += dist
+	}
+
+	return sse, nil
 }
 
 // CalculateMSE calculates the Mean Squared Error (MSE) for the clustering result.
@@ -44,8 +65,16 @@ func CalculateSSE(points, centroids []Point, assignments []int) float64 {
 //
 // Returns:
 //   - Mean Squared Error (float64)
-//
-// It has the same preconditions as CalculateSSE and returns NaN when points is empty.
-func CalculateMSE(points, centroids []Point, assignments []int) float64 {
-	return CalculateSSE(points, centroids, assignments) / float64(len(points)) // Return Mean Squared Error
+//   - err: the errors of CalculateSSE, or ErrNoPoints when points is empty; the MSE is then 0.
+func CalculateMSE(points, centroids []Point, assignments []int) (float64, error) {
+	if len(points) == 0 {
+		return 0, ErrNoPoints
+	}
+
+	sse, err := CalculateSSE(points, centroids, assignments)
+	if err != nil {
+		return 0, err
+	}
+
+	return sse / float64(len(points)), nil
 }
