@@ -17,7 +17,7 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `findClosestIndex`, `handleEmptyCentroid` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `handleEmptyCentroid` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++) |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
@@ -32,11 +32,13 @@ public API stability, correctness, documentation and tests matter more than feat
 1. Validate: `ValidatePoints(points, k)`, `iterations >= 0`, initializer not `nil`; then
    `initializeCentroids(points, k)` → initial centroids, checked by `validateInitialCentroids` (exactly `k`, same
    dimension, finite). Any failure returns `(nil, nil, err)` with a sentinel error from `validator.go`.
-2. Repeat exactly `iterations` times (no convergence check):
-   - assign each point to the nearest centroid (`findClosestIndex`, squared Euclidean distance, ties → lowest index);
+2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
+   ties → lowest index).
+3. Repeat at most `iterations` times:
    - recompute each centroid as the mean of its points; an empty cluster's centroid is moved to the point
-     farthest from it (`handleEmptyCentroid`).
-3. Return `(centroids, assignments, nil)`.
+     farthest from it (`handleEmptyCentroid`);
+   - reassign all points; stop early if no assignment changed and no cluster was empty (fixed point).
+4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
 
 `KMeans` calls `ValidatePoints` itself. The other exported functions do **not** validate and can panic on
 invalid input (documented in their doc comments).
