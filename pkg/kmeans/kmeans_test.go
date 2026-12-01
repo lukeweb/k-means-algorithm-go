@@ -375,7 +375,8 @@ func (s *KmeansSuite) TestKMeansDoesNotMutateInputWithBuiltInInitializers() {
 
 func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
 	for _, iterations := range []int{0, 1, 5} {
-		points := []Point{{0, 0}, {0, 0}, {10, 10}}
+		// Initial centroids {0,0},{0,0},{10,10} leave cluster 1 empty, so handleEmptyCentroid runs.
+		points := []Point{{0, 0}, {0, 0}, {10, 10}, {20, 20}}
 		original := deepCopy(points)
 
 		centroids, _, err := KMeans(points, 3, iterations, aliasingCentroids(0, 1, 2))

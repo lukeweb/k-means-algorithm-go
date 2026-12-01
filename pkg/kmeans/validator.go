@@ -1,6 +1,7 @@
 package kmeans
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -25,9 +26,11 @@ var (
 	ErrInvalidIterations = errors.New("number of iterations must not be negative")
 	// ErrNilInitializer is returned by KMeans when no centroid initializer is given.
 	ErrNilInitializer = errors.New("centroid initializer must not be nil")
+	// ErrNotEnoughDistinctPoints is returned by KMeans when the dataset has fewer than k distinct points,
+	// so k different centroids cannot exist. KMeans wraps it with the counts.
+	ErrNotEnoughDistinctPoints = errors.New("not enough distinct points for clusters")
 	// ErrInvalidInitialCentroids is returned by KMeans when the initializer does not return exactly k
-	// finite centroids with the same number of dimensions as the points. SmartCentroids returns fewer
-	// than k centroids when the dataset has fewer than k distinct points.
+	// finite centroids with the same number of dimensions as the points.
 	ErrInvalidInitialCentroids = errors.New("initializer returned invalid centroids")
 )
 
@@ -84,6 +87,30 @@ func validateInitialCentroids(centroids []Point, k, dim int) error {
 	}
 
 	return nil
+}
+
+// countDistinctPoints returns the number of distinct points, but stops counting once limit is reached.
+// Coordinates are compared by value, so -0 and +0 are equal. Points must be finite (see ValidatePoints).
+func countDistinctPoints(points []Point, limit int) int {
+	seen := make(map[string]struct{}, limit)
+	var key []byte
+
+	for _, p := range points {
+		key = key[:0]
+		for _, val := range p {
+			if val == 0 {
+				val = 0 // normalize -0 to +0
+			}
+			key = binary.LittleEndian.AppendUint64(key, math.Float64bits(val))
+		}
+
+		seen[string(key)] = struct{}{}
+		if len(seen) >= limit {
+			break
+		}
+	}
+
+	return len(seen)
 }
 
 // allFinite reports whether every coordinate of p is neither NaN nor ±Inf.
