@@ -95,7 +95,7 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 | `type InitializeCentroidsFunction func(points []Point, k int) []Point` | Strategy used by `KMeans` to choose the starting centroids. Must return exactly `k` finite centroids of the points' dimension. |
 | `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for exactly `iterations` iterations. Returns the centroids and, for every input point, the index of its cluster, or an error (see below). |
 | `RandomCentroids(points []Point, k int) []Point` | Chooses `k` distinct random points as centroids. Panics on invalid input when called directly. |
-| `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Returns fewer than `k` centroids if there are fewer than `k` distinct points. |
+| `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Always returns `k` centroids; with fewer than `k` distinct points some centroids repeat. Panics on invalid input when called directly. |
 | `NormalizePoints(points []Point) []Point` | Returns a new slice with min-max normalized coordinates (`(x-min)/(max-min)`; `0` when a dimension has no spread). Panics on empty or ragged input. |
 | `ValidatePoints(points []Point, k int) error` | Checks the input before clustering (see errors below). Called by `KMeans`. |
 | `CalculateSSE(points, centroids []Point, assignments []int) float64` | Σ‖xᵢ − c₍ₐᵢ₎‖² – total within-cluster error. |
@@ -120,7 +120,8 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 |---|---|
 | `ErrInvalidIterations` | `iterations < 0` |
 | `ErrNilInitializer` | the initializer is `nil` |
-| `ErrInvalidInitialCentroids` | the initializer did not return exactly `k` finite centroids of the right dimension (wrapped with details; e.g. `SmartCentroids` on data with fewer than `k` distinct points) |
+| `ErrNotEnoughDistinctPoints` | the dataset has fewer than `k` distinct points (wrapped with the counts; checked before the initializer runs) |
+| `ErrInvalidInitialCentroids` | the initializer did not return exactly `k` finite centroids of the right dimension (wrapped with details) |
 
 ```go
 if err := kmeans.ValidatePoints(points, k); errors.Is(err, kmeans.ErrNotEnoughPoints) {
@@ -153,8 +154,8 @@ Be aware of the following when using the library in other projects:
 - **Only `KMeans` validates its input.** `RandomCentroids`, `SmartCentroids`, `NormalizePoints`, `CalculateSSE`
   and `CalculateMSE` panic on invalid input when called directly; call `ValidatePoints` first.
 - **Fixed number of iterations** – there is no convergence tolerance / early stopping.
-- **`SmartCentroids` may return fewer than `k` centroids** when the dataset has fewer than `k` distinct points;
-  `KMeans` then returns `ErrInvalidInitialCentroids`.
+- **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;
+  `SmartCentroids` called directly then repeats centroids to return `k`.
 - **Non-reproducible results** – initializers use the global `math/rand` source; there is no way to pass a seed.
   Use a custom initializer if you need determinism.
 - `CalculateMSE` returns `NaN` for an empty dataset.

@@ -115,11 +115,49 @@ func (s *KMeansValidationSuite) TestInvalidInitializerErrorHasDetails() {
 	s.Contains(err.Error(), "got 1 centroids, want 2")
 }
 
-func (s *KMeansValidationSuite) TestSmartCentroidsWithTooFewDistinctPointsReturnsError() {
-	// Three identical points: k-means++ can only pick one distinct centroid.
-	points := []kmeans.Point{{1, 1}, {1, 1}, {1, 1}}
+func (s *KMeansValidationSuite) TestTooFewDistinctPointsReturnsError() {
+	testCases := []struct {
+		name        string
+		initializer kmeans.InitializeCentroidsFunction
+	}{
+		{"SmartCentroids", kmeans.SmartCentroids},
+		{"RandomCentroids", kmeans.RandomCentroids},
+	}
 
-	s.assertKMeansError(kmeans.ErrInvalidInitialCentroids, points, 3, 5, kmeans.SmartCentroids)
+	// Four points but only two distinct ones, so three different centroids cannot exist.
+	points := []kmeans.Point{{1, 1}, {1, 1}, {math.Copysign(0, -1), 2}, {0, 2}}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			s.assertKMeansError(kmeans.ErrNotEnoughDistinctPoints, points, 3, 5, tc.initializer)
+		})
+	}
+}
+
+func (s *KMeansValidationSuite) TestTooFewDistinctPointsErrorHasDetailsAndSkipsInitializer() {
+	called := false
+	initializer := func(points []kmeans.Point, k int) []kmeans.Point {
+		called = true
+		return points[:k]
+	}
+
+	_, _, err := kmeans.KMeans([]kmeans.Point{{1}, {1}, {1}}, 2, 5, initializer)
+
+	s.Require().ErrorIs(err, kmeans.ErrNotEnoughDistinctPoints)
+	s.Contains(err.Error(), "1 distinct points, k=2")
+	s.False(called, "the initializer must not run when KMeans already knows the input is invalid")
+}
+
+func (s *KMeansValidationSuite) TestExactlyKDistinctPointsWithDuplicatesIsValid() {
+	points := []kmeans.Point{{1, 1}, {1, 1}, {9, 9}, {9, 9}}
+
+	centroids, assignments, err := kmeans.KMeans(points, 2, 5, kmeans.SmartCentroids)
+
+	s.Require().NoError(err)
+	s.Len(centroids, 2)
+	s.Equal(assignments[0], assignments[1])
+	s.Equal(assignments[2], assignments[3])
+	s.NotEqual(assignments[0], assignments[2])
 }
 
 func (s *KMeansValidationSuite) TestValidInputReturnsNoError() {

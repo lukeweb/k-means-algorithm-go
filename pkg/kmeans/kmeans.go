@@ -1,5 +1,7 @@
 package kmeans
 
+import "fmt"
+
 // Point represents a point in n-dimensional space.
 // Example: [2.5, 3.1, 0.8] is a 3-dimensional point.
 type Point []float64
@@ -26,8 +28,9 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // - centroids: the final positions of the cluster centroids.
 // - assignments: a slice mapping each point to its assigned cluster index.
 // - err: nil on success. Otherwise an error matching (errors.Is) one of the ValidatePoints
-// errors, ErrInvalidIterations, ErrNilInitializer or ErrInvalidInitialCentroids; centroids
-// and assignments are nil in that case.
+// errors, ErrInvalidIterations, ErrNilInitializer, ErrNotEnoughDistinctPoints (fewer than k
+// distinct points; checked before initializeCentroids is called) or ErrInvalidInitialCentroids;
+// centroids and assignments are nil in that case.
 //
 // KMeans does not modify points, provided initializeCentroids does not modify them
 // either (see InitializeCentroidsFunction). The centroids returned by initializeCentroids
@@ -47,6 +50,10 @@ func KMeans(
 
 	if initializeCentroids == nil {
 		return nil, nil, ErrNilInitializer
+	}
+
+	if distinct := countDistinctPoints(points, k); distinct < k {
+		return nil, nil, fmt.Errorf("%w: %d distinct points, k=%d", ErrNotEnoughDistinctPoints, distinct, k)
 	}
 
 	initial := initializeCentroids(points, k)

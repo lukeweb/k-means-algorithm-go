@@ -178,14 +178,27 @@ func (s *InitializersSuite) TestSmartCentroidsKEqualsNumberOfDistinctPointsRetur
 	}
 }
 
-// Documents current behavior (see REVIEW.md, H1): with fewer than k distinct
-// points k-means++ stops early and returns fewer than k centroids.
-func (s *InitializersSuite) TestSmartCentroidsIdenticalPointsReturnsFewerThanK() {
+func (s *InitializersSuite) TestSmartCentroidsIdenticalPointsReturnsKRepeatedCentroids() {
 	points := []kmeans.Point{{1, 1}, {1, 1}, {1, 1}}
 
 	centroids := kmeans.SmartCentroids(points, 3)
 
-	s.Len(centroids, 1)
+	s.Require().Len(centroids, 3)
+	for _, c := range centroids {
+		s.Equal(kmeans.Point{1, 1}, c)
+	}
+}
+
+func (s *InitializersSuite) TestSmartCentroidsFewerDistinctPointsThanKReturnsKWithEveryDistinctPoint() {
+	points := []kmeans.Point{{1, 1}, {1, 1}, {5, 5}, {5, 5}}
+
+	for run := 0; run < 50; run++ {
+		centroids := kmeans.SmartCentroids(points, 3)
+
+		s.Require().Len(centroids, 3, "run %d", run)
+		s.True(pointInSlice(kmeans.Point{1, 1}, centroids), "run %d: %v", run, centroids)
+		s.True(pointInSlice(kmeans.Point{5, 5}, centroids), "run %d: %v", run, centroids)
+	}
 }
 
 func (s *InitializersSuite) TestSmartCentroidsPicksOneCentroidFromEachFarApartGroup() {
