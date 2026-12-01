@@ -93,7 +93,7 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 |---|---|
 | `type Point []float64` | A point in n-dimensional space. |
 | `type InitializeCentroidsFunction func(points []Point, k int) []Point` | Strategy used by `KMeans` to choose the starting centroids. Must return exactly `k` finite centroids of the points' dimension. |
-| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for exactly `iterations` iterations. Returns the centroids and, for every input point, the index of its cluster, or an error (see below). |
+| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and no cluster empty. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
 | `RandomCentroids(points []Point, k int) []Point` | Chooses `k` distinct random points as centroids. Panics on invalid input when called directly. |
 | `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Always returns `k` centroids; with fewer than `k` distinct points some centroids repeat. Panics on invalid input when called directly. |
 | `NormalizePoints(points []Point) []Point` | Returns a new slice with min-max normalized coordinates (`(x-min)/(max-min)`; `0` when a dimension has no spread). Panics on empty or ragged input. |
@@ -153,7 +153,8 @@ Be aware of the following when using the library in other projects:
 
 - **Only `KMeans` validates its input.** `RandomCentroids`, `SmartCentroids`, `NormalizePoints`, `CalculateSSE`
   and `CalculateMSE` panic on invalid input when called directly; call `ValidatePoints` first.
-- **Fixed number of iterations** – there is no convergence tolerance / early stopping.
+- **Convergence is exact, not tolerance-based** – `KMeans` stops once an update changes no assignment and leaves
+  no cluster empty, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
 - **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;
   `SmartCentroids` called directly then repeats centroids to return `k`.
 - **Non-reproducible results** – initializers use the global `math/rand` source; there is no way to pass a seed.
