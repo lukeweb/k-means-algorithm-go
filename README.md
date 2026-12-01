@@ -9,6 +9,8 @@ clustering algorithm in Go. It groups n-dimensional points into `k` clusters usi
 - Two centroid initializers:
   - `RandomCentroids` – picks `k` distinct random points from the dataset
   - `SmartCentroids` – [k-means++](https://en.wikipedia.org/wiki/K-means%2B%2B) seeding (spreads initial centroids)
+  - `NewRandomCentroids(r)` / `NewSmartCentroids(r)` – the same, with your own `math/rand/v2` source for
+    reproducible results
 - Pluggable initialization via `InitializeCentroidsFunction`
 - Empty-cluster handling (an empty centroid is moved to the farthest point)
 - Min-max normalization (`NormalizePoints`) to put all dimensions on the `[0, 1]` scale
@@ -99,6 +101,8 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 | `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and no cluster empty. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
 | `RandomCentroids(points []Point, k int) []Point` | Chooses `k` distinct random points as centroids. Panics on invalid input when called directly. |
 | `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Always returns `k` centroids; with fewer than `k` distinct points some centroids repeat. Called directly, returns `nil` for points of mixed dimensions and panics on empty input. |
+| `NewRandomCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `RandomCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
+| `NewSmartCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `SmartCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
 | `NormalizePoints(points []Point) []Point` | Returns a new slice with min-max normalized coordinates (`(x-min)/(max-min)`; `0` when a dimension has no spread). Panics on empty or ragged input. |
 | `ValidatePoints(points []Point, k int) error` | Checks the input before clustering (see errors below). Called by `KMeans`. |
 | `CalculateSSE(points, centroids []Point, assignments []int) (float64, error)` | Σ‖xᵢ − c₍ₐᵢ₎‖² – total within-cluster error. Validates its input and returns an error instead of panicking (see below). |
@@ -141,6 +145,21 @@ if err := kmeans.ValidatePoints(points, k); errors.Is(err, kmeans.ErrNotEnoughPo
 }
 ```
 
+### Reproducible results
+
+`RandomCentroids` and `SmartCentroids` use the global random source, so every run can give different clusters.
+Pass your own seeded `math/rand/v2` source to get the same result every time:
+
+```go
+import "math/rand/v2"
+
+r := rand.New(rand.NewPCG(1, 2)) // fixed seed
+centroids, assignments, err := kmeans.KMeans(points, 3, 100, kmeans.NewSmartCentroids(r))
+```
+
+Use a fresh source with the same seed for each run you want to repeat. A `*rand.Rand` is not safe for concurrent
+use, so do not share one initializer (or `r`) between goroutines.
+
 ### Custom initializer
 
 Any function matching `InitializeCentroidsFunction` can be used, e.g. for deterministic results in tests.
@@ -170,12 +189,10 @@ Be aware of the following when using the library in other projects:
   no cluster empty, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
 - **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;
   `SmartCentroids` called directly then repeats centroids to return `k`.
-- **Non-reproducible results** – initializers use the global `math/rand` source; there is no way to pass a seed.
-  Use a custom initializer if you need determinism.
+- **Random source** – `RandomCentroids` and `SmartCentroids` use the global `math/rand/v2` source; use
+  `NewRandomCentroids` / `NewSmartCentroids` with a seeded `*rand.Rand` for reproducible results.
 - `NormalizePoints` does not return the min/max used, so new points cannot be projected into the same scale and
   centroids cannot be converted back to original units.
-
-See [REVIEW.md](REVIEW.md) for the full code review and improvement roadmap.
 
 ## Project structure
 
@@ -186,7 +203,7 @@ k-means-algorithm-go/
 ├── pkg/
 │   └── kmeans/
 │       ├── kmeans.go            # KMeans, closest-centroid search, empty-cluster handling
-│       ├── initializers.go      # RandomCentroids, SmartCentroids (k-means++)
+│       ├── initializers.go      # RandomCentroids, SmartCentroids (k-means++), seeded constructors
 │       ├── normalizers.go       # NormalizePoints (min-max)
 │       ├── calculate_error.go   # CalculateSSE, CalculateMSE
 │       ├── validator.go         # ValidatePoints + sentinel errors
