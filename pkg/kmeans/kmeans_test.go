@@ -185,7 +185,7 @@ func (s *KmeansSuite) TestKMeansZeroIterationsReturnsInitialCentroidsAndNearestA
 	s.Equal([]int{0, 0, 0, 1, 1, 1}, assignments, "points are assigned to the nearest initial centroid")
 }
 
-// REVIEW.md H3 probe: assignments used to be computed before the last centroid update.
+// Regression (H3): assignments used to be computed before the last centroid update.
 func (s *KmeansSuite) TestKMeansAssignmentsMatchCentroidsAfterLastUpdate() {
 	points := []Point{{0}, {2}, {3}, {10}}
 

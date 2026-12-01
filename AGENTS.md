@@ -18,14 +18,13 @@ public API stability, correctness, documentation and tests matter more than feat
 | File | Contents |
 |---|---|
 | `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `handleEmptyCentroid` |
-| `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `sameDimensions` |
+| `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `sameDimensions` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
 | `pkg/kmeans/validator.go` | `ValidatePoints`, `validateInitialCentroids`, `countDistinctPoints`, `allFinite` + sentinel `Err*` variables |
 | `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `mean`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
-| `REVIEW.md` | Code review report with known bugs, missing tests and roadmap |
 
 ## Algorithm flow
 
@@ -65,8 +64,9 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
   `NewXxxSuite` is silently skipped by `go test`.
 - Unexported helpers use table-driven tests with `t.Run`.
 - Compare floats with `InDelta(..., 1e-9)`, never `Equal`, unless values are exactly representable.
-- Random initializers: assert properties (length, membership in dataset), not exact values; use a deterministic
-  custom `InitializeCentroidsFunction` when testing `KMeans` outcomes.
+- Random initializers: assert properties (length, membership in dataset), not exact values, unless the source is
+  seeded (`NewRandomCentroids`/`NewSmartCentroids` with `rand.New(rand.NewPCG(...))`), where the same seed must give
+  the same result; use a deterministic custom `InitializeCentroidsFunction` when testing `KMeans` outcomes.
 - Current coverage is 100%; keep it there. After changing tests, run `go test -v ./...` and check that the new tests actually appear in the output and
   that coverage went up.
 
@@ -83,7 +83,10 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
   centroids with repeats.
 - When called directly, `RandomCentroids` panics if `k > len(points)`; `mean`, `findMin`, `findMax` (and so
   `NormalizePoints`) panic on empty input.
-- Initializers use the global `math/rand` source (not seedable by callers).
+- Randomness uses `math/rand/v2` only (never `math/rand`). `RandomCentroids`/`SmartCentroids` use the global
+  source; `NewRandomCentroids`/`NewSmartCentroids` use the caller's `*rand.Rand` (nil → global). Both paths share
+  one implementation through the unexported `randSource` interface; keep it that way so seeded and global results
+  follow the same algorithm. A `*rand.Rand` is not safe for concurrent use.
 
 ## Code style
 

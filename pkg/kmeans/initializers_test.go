@@ -1,6 +1,7 @@
 package kmeans_test
 
 import (
+	"math/rand/v2"
 	"reflect"
 	"testing"
 
@@ -238,4 +239,92 @@ func countPoint(p kmeans.Point, list []kmeans.Point) int {
 	}
 
 	return count
+}
+
+// seededPoints has more points than k, so different random draws give different centroids.
+var seededPoints = []kmeans.Point{
+	{0, 0}, {1, 0}, {0, 1}, {5, 5}, {6, 5}, {5, 6}, {10, 0}, {11, 1}, {0, 10}, {1, 11},
+}
+
+func newSeeded(seed uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(seed, seed+1)) // #nosec G404 -- deterministic test seed
+}
+
+func (s *InitializersSuite) TestNewInitializersSameSeedGiveSameCentroids() {
+	constructors := map[string]func(*rand.Rand) kmeans.InitializeCentroidsFunction{
+		"NewRandomCentroids": kmeans.NewRandomCentroids,
+		"NewSmartCentroids":  kmeans.NewSmartCentroids,
+	}
+
+	for name, newInit := range constructors {
+		s.Run(name, func() {
+			want := newInit(newSeeded(42))(seededPoints, 4)
+			s.Require().Len(want, 4)
+
+			for run := 0; run < 5; run++ {
+				s.Equal(want, newInit(newSeeded(42))(seededPoints, 4), "run %d", run)
+			}
+		})
+	}
+}
+
+func (s *InitializersSuite) TestNewInitializersDifferentSeedsGiveDifferentCentroids() {
+	constructors := map[string]func(*rand.Rand) kmeans.InitializeCentroidsFunction{
+		"NewRandomCentroids": kmeans.NewRandomCentroids,
+		"NewSmartCentroids":  kmeans.NewSmartCentroids,
+	}
+
+	for name, newInit := range constructors {
+		s.Run(name, func() {
+			first := newInit(newSeeded(1))(seededPoints, 3)
+			differs := false
+
+			for seed := uint64(2); seed <= 20 && !differs; seed++ {
+				differs = !reflect.DeepEqual(first, newInit(newSeeded(seed))(seededPoints, 3))
+			}
+
+			s.True(differs, "20 seeds all gave %v", first)
+		})
+	}
+}
+
+func (s *InitializersSuite) TestNewInitializersReturnValidCentroids() {
+	for _, r := range map[string]*rand.Rand{"seeded": newSeeded(7), "nil uses global source": nil} {
+		random := kmeans.NewRandomCentroids(r)(seededPoints, 4)
+		s.Require().Len(random, 4)
+		for i, c := range random {
+			s.True(pointInSlice(c, seededPoints), "random centroid %v not in dataset", c)
+			s.False(pointInSlice(c, random[i+1:]), "random centroid %v repeated", c)
+		}
+
+		smart := kmeans.NewSmartCentroids(r)(seededPoints, 4)
+		s.Require().Len(smart, 4)
+		for _, c := range smart {
+			s.True(pointInSlice(c, seededPoints), "smart centroid %v not in dataset", c)
+		}
+	}
+}
+
+func (s *InitializersSuite) TestNewSmartCentroidsKeepsSmartCentroidsGuarantees() {
+	identical := []kmeans.Point{{1, 1}, {1, 1}, {1, 1}}
+	s.Len(kmeans.NewSmartCentroids(newSeeded(3))(identical, 3), 3)
+
+	mixed := []kmeans.Point{{1, 1}, {2, 2, 2}}
+	s.Nil(kmeans.NewSmartCentroids(newSeeded(3))(mixed, 2))
+}
+
+func (s *InitializersSuite) TestKMeansWithSeededInitializerIsReproducible() {
+	for _, newInit := range []func(*rand.Rand) kmeans.InitializeCentroidsFunction{
+		kmeans.NewRandomCentroids, kmeans.NewSmartCentroids,
+	} {
+		wantC, wantA, err := kmeans.KMeans(seededPoints, 3, 100, newInit(newSeeded(99)))
+		s.Require().NoError(err)
+
+		for run := 0; run < 5; run++ {
+			c, a, runErr := kmeans.KMeans(seededPoints, 3, 100, newInit(newSeeded(99)))
+			s.Require().NoError(runErr)
+			s.Equal(wantC, c, "run %d", run)
+			s.Equal(wantA, a, "run %d", run)
+		}
+	}
 }
