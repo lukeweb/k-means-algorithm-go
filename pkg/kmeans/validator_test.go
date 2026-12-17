@@ -43,13 +43,13 @@ func (s *ValidatorSuite) TestEmptySliceReturnsError() {
 func (s *ValidatorSuite) TestZeroClustersReturnsError() {
 	points := []kmeans.Point{{1, 2}, {3, 4}}
 	err := kmeans.ValidatePoints(points, 0)
-	s.ErrorIs(err, kmeans.ErrNegativeNumberOfClusters)
+	s.ErrorIs(err, kmeans.ErrInvalidNumberOfClusters)
 }
 
 func (s *ValidatorSuite) TestNegativeClustersReturnsError() {
 	points := []kmeans.Point{{1, 2}, {3, 4}}
 	err := kmeans.ValidatePoints(points, -1)
-	s.ErrorIs(err, kmeans.ErrNegativeNumberOfClusters)
+	s.ErrorIs(err, kmeans.ErrInvalidNumberOfClusters)
 }
 
 func (s *ValidatorSuite) TestNotEnoughPointsReturnsError() {
@@ -112,5 +112,5 @@ func (s *ValidatorSuite) TestNoPointsTakesPrecedenceOverInvalidK() {
 
 func (s *ValidatorSuite) TestInvalidKTakesPrecedenceOverNotEnoughPoints() {
 	err := kmeans.ValidatePoints([]kmeans.Point{{1, 2}}, -1)
-	s.ErrorIs(err, kmeans.ErrNegativeNumberOfClusters)
+	s.ErrorIs(err, kmeans.ErrInvalidNumberOfClusters)
 }
