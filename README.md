@@ -34,7 +34,7 @@ import "github.com/lukeweb/k-means-algorithm-go/pkg/kmeans"
 
 ## Quick start
 
-Recommended flow: **validate → (optionally) normalize → cluster → evaluate**.
+Recommended flow: **(optionally) normalize → cluster → evaluate**; every step validates its own input.
 
 ```go
 package main
@@ -59,14 +59,12 @@ func main() {
 	k := 2
 	maxIterations := 100
 
-	// NormalizePoints does not validate its input, so validate before normalizing.
-	// (KMeans validates on its own and returns an error instead of panicking.)
-	if err := kmeans.ValidatePoints(points, k); err != nil {
+	// Optional: scale every dimension to [0, 1] so no feature dominates the distance.
+	// NormalizePoints validates its input and returns an error for invalid points.
+	normalized, err := kmeans.NormalizePoints(points)
+	if err != nil {
 		log.Fatal(err)
 	}
-
-	// Optional: scale every dimension to [0, 1] so no feature dominates the distance.
-	normalized := kmeans.NormalizePoints(points)
 
 	centroids, assignments, err := kmeans.KMeans(normalized, k, maxIterations, kmeans.SmartCentroids)
 	if err != nil {
@@ -100,23 +98,24 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 | `type Point []float64` | A point in n-dimensional space. |
 | `type InitializeCentroidsFunction func(points []Point, k int) []Point` | Strategy used by `KMeans` to choose the starting centroids. Must return exactly `k` finite centroids of the points' dimension. |
 | `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and no cluster empty. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
-| `RandomCentroids(points []Point, k int) []Point` | Chooses `k` distinct random points as centroids. Panics on invalid input when called directly. |
-| `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Always returns `k` centroids; with fewer than `k` distinct points some centroids repeat. Called directly, returns `nil` for points of mixed dimensions and panics on empty input. |
+| `RandomCentroids(points []Point, k int) []Point` | Chooses `k` random points at distinct positions as centroids (values can repeat if the data contains duplicates). Returns `nil` for input that fails `ValidatePoints(points, k)`. |
+| `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Returns exactly `k` centroids for valid input; with fewer than `k` distinct points some centroids repeat. Never picks a point identical to a chosen centroid while a different point exists. Returns `nil` for input that fails `ValidatePoints(points, k)`. |
 | `NewRandomCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `RandomCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
 | `NewSmartCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `SmartCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
-| `NormalizePoints(points []Point) []Point` | Returns a new slice with min-max normalized coordinates (`(x-min)/(max-min)`; `0` when a dimension has no spread). Panics on empty or ragged input. |
+| `NormalizePoints(points []Point) ([]Point, error)` | Returns a new slice with min-max normalized coordinates in `[0, 1]` (`(x-min)/(max-min)`; `0` when a dimension has no spread; ranges that overflow `float64` are handled). Returns `nil` and `ErrNoPoints`, `ErrInvalidNumberOfDimensions`, `ErrInconsistentDimensions` or `ErrInvalidNumericValue` for invalid input; never panics. |
 | `ValidatePoints(points []Point, k int) error` | Checks the input before clustering (see errors below). Called by `KMeans`. |
 | `CalculateSSE(points, centroids []Point, assignments []int) (float64, error)` | Σ‖xᵢ − c₍ₐᵢ₎‖² – total within-cluster error. Validates its input and returns an error instead of panicking (see below). |
 | `CalculateMSE(points, centroids []Point, assignments []int) (float64, error)` | `SSE / len(points)`; same errors as `CalculateSSE`, plus `ErrNoPoints` for an empty dataset. |
 
 ### Validation errors
 
-`ValidatePoints` (and therefore `KMeans`) returns the first problem it finds, as one of these sentinel errors:
+`ValidatePoints` (and therefore `KMeans`) returns the first problem it finds, as one of these sentinel errors.
+`NormalizePoints` returns the same errors in the same order, without the `k` checks:
 
 | Error | Condition |
 |---|---|
 | `ErrNoPoints` | `points` is empty |
-| `ErrNegativeNumberOfClusters` | `k <= 0` |
+| `ErrInvalidNumberOfClusters` | `k <= 0` |
 | `ErrNotEnoughPoints` | `len(points) < k` |
 | `ErrInvalidNumberOfDimensions` | the first point has 0 dimensions |
 | `ErrInconsistentDimensions` | points have different numbers of dimensions |
@@ -183,9 +182,9 @@ centroids, assignments, err := kmeans.KMeans(points, 2, 100, firstK)
 
 Be aware of the following when using the library in other projects:
 
-- **Not every function validates its input.** `KMeans`, `CalculateSSE` and `CalculateMSE` return errors.
-  `RandomCentroids`, `SmartCentroids` (except for mixed dimensions) and `NormalizePoints` can panic on invalid
-  input when called directly; call `ValidatePoints` first.
+- **Invalid input is reported, not panicked on.** `KMeans`, `NormalizePoints`, `CalculateSSE` and `CalculateMSE`
+  return errors. The initializers (`RandomCentroids`, `SmartCentroids` and the `New...` variants) return `nil`
+  when the input fails `ValidatePoints(points, k)`, so call `ValidatePoints` first if you need the reason.
 - **Convergence is exact, not tolerance-based** – `KMeans` stops once an update changes no assignment and leaves
   no cluster empty, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
 - **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;

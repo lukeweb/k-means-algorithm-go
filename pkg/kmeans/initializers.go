@@ -28,21 +28,21 @@ func sourceOrGlobal(r *rand.Rand) randSource {
 	return r
 }
 
-// RandomCentroids selects k random points from the dataset to serve as initial centroids.
-// It randomly permutes the indices and picks the first k points.
+// RandomCentroids selects k distinct random points from the dataset as initial centroids.
+// The returned centroids alias the input points.
 //
 // It uses the global math/rand/v2 source, so results differ between runs; use NewRandomCentroids
 // for reproducible results.
 //
-// It expects input that passes ValidatePoints(points, k) (KMeans checks this before calling it);
-// called directly with k < 0 or k > len(points) it panics.
+// It returns nil, instead of panicking, when the input fails ValidatePoints(points, k): no points,
+// k <= 0, k > len(points), zero or mixed dimensions, or NaN/Inf coordinates.
 func RandomCentroids(points []Point, k int) []Point {
 	return randomCentroids(globalRand{}, points, k)
 }
 
 // NewRandomCentroids returns an InitializeCentroidsFunction that works like RandomCentroids but draws
 // its random numbers from r, so the same r state, points and k always give the same centroids.
-// A nil r uses the global source, like RandomCentroids.
+// A nil r uses the global source, like RandomCentroids. It returns nil for invalid input, like RandomCentroids.
 //
 // A *rand.Rand is not safe for concurrent use: do not call the returned function from several
 // goroutines at once, and do not use r elsewhere at the same time.
@@ -55,45 +55,39 @@ func NewRandomCentroids(r *rand.Rand) InitializeCentroidsFunction {
 }
 
 func randomCentroids(src randSource, points []Point, k int) []Point {
+	if ValidatePoints(points, k) != nil {
+		return nil
+	}
+
 	centroids := make([]Point, k)
 	perm := src.Perm(len(points))
 
-	for i := 0; i < k; i++ {
-		centroids[i] = points[perm[i]] // Randomly chosen points
+	for i := range centroids {
+		centroids[i] = points[perm[i]]
 	}
 
 	return centroids
 }
 
-// sameDimensions reports whether all points have the same number of dimensions.
-func sameDimensions(points []Point) bool {
-	for _, p := range points {
-		if len(p) != len(points[0]) {
-			return false
-		}
-	}
-
-	return true
-}
-
 // SmartCentroids initializes centroids using the k-means++ method.
 // It selects centroids that are spread out across the data to improve clustering performance.
+// The returned centroids alias the input points.
 //
 // It uses the global math/rand/v2 source, so results differ between runs; use NewSmartCentroids
 // for reproducible results.
 //
-// It always returns exactly k centroids. When the dataset has fewer than k distinct points, the
-// remaining centroids repeat ones already chosen (KMeans rejects such data with
-// ErrNotEnoughDistinctPoints before calling it). It expects input that passes ValidatePoints(points, k)
-// (KMeans checks this before calling it); called directly it returns nil when the points do not all have
-// the same number of dimensions, and panics when there are no points.
+// For valid input it always returns exactly k centroids. A point at zero distance from an already chosen
+// centroid is never picked while a point at positive distance exists; when the dataset has fewer than k
+// distinct points, the remaining centroids repeat ones already chosen (KMeans rejects such data with
+// ErrNotEnoughDistinctPoints before calling it). It returns nil, instead of panicking, when the input
+// fails ValidatePoints(points, k).
 func SmartCentroids(points []Point, k int) []Point {
 	return smartCentroids(globalRand{}, points, k)
 }
 
 // NewSmartCentroids returns an InitializeCentroidsFunction that works like SmartCentroids (k-means++)
 // but draws its random numbers from r, so the same r state, points and k always give the same centroids.
-// A nil r uses the global source, like SmartCentroids.
+// A nil r uses the global source, like SmartCentroids. It returns nil for invalid input, like SmartCentroids.
 //
 // A *rand.Rand is not safe for concurrent use: do not call the returned function from several
 // goroutines at once, and do not use r elsewhere at the same time.
@@ -106,34 +100,24 @@ func NewSmartCentroids(r *rand.Rand) InitializeCentroidsFunction {
 }
 
 func smartCentroids(src randSource, points []Point, k int) []Point {
-	nPoints := len(points)
-	if !sameDimensions(points) {
+	if ValidatePoints(points, k) != nil {
 		return nil
 	}
 
-	// Initialize centroids slice
-	centroids := make([]Point, 0, k)
+	centroids := make([]Point, 1, k)
+	centroids[0] = points[src.IntN(len(points))]
 
-	// Step 1: Randomly pick the first centroid
-	firstIndex := src.IntN(nPoints)
-	centroids = append(centroids, points[firstIndex])
+	// minDist[i] is the squared distance from point i to its nearest chosen centroid. Only the newest
+	// centroid can change it, so each round costs O(n) instead of O(n*len(centroids)).
+	minDist := make([]float64, len(points))
+	for i, p := range points {
+		minDist[i] = distanceSquaredSameDim(p, centroids[0])
+	}
 
-	// Step 2: Select the remaining k-1 centroids
 	for len(centroids) < k {
-		distances := make([]float64, nPoints)
 		total := 0.0
-
-		// For each point, calculate the squared distance to the nearest existing centroid
-		for i, point := range points {
-			minDistance := math.MaxFloat64
-			for _, centroid := range centroids {
-				d := distanceSquaredSameDim(point, centroid)
-				if d < minDistance {
-					minDistance = d
-				}
-			}
-			distances[i] = minDistance
-			total += minDistance // total must be the sum of distances!
+		for _, d := range minDist {
+			total += d
 		}
 
 		if total == 0 {
@@ -145,18 +129,70 @@ func smartCentroids(src randSource, points []Point, k int) []Point {
 			break
 		}
 
-		// Pick a new point with probability proportional to distance squared
-		randomPoint := src.Float64() * total
-		cumulative := 0.0
+		next := points[pickWeighted(src, minDist, total)]
+		centroids = append(centroids, next)
 
-		for i, d := range distances {
-			cumulative += d
-			if cumulative >= randomPoint {
-				centroids = append(centroids, points[i])
-				break
+		if len(centroids) < k {
+			for i, p := range points {
+				if d := distanceSquaredSameDim(p, next); d < minDist[i] {
+					minDist[i] = d
+				}
 			}
 		}
 	}
 
 	return centroids
+}
+
+// pickWeighted returns the index of a point drawn with probability proportional to its weight in dists.
+// total is the sum of dists and must be positive. It never returns an index whose weight is zero.
+func pickWeighted(src randSource, dists []float64, total float64) int {
+	// Overflowed squared distances make proportions meaningless: fall back to a uniform pick.
+	if math.IsInf(total, 0) || math.IsNaN(total) {
+		return pickUniformPositive(src, dists)
+	}
+
+	threshold := src.Float64() * total
+	cumulative := 0.0
+	last := -1
+
+	for i, d := range dists {
+		if d <= 0 {
+			continue
+		}
+
+		last = i
+		cumulative += d
+		if cumulative >= threshold {
+			break
+		}
+	}
+
+	return last
+}
+
+// pickUniformPositive returns the index of a uniformly chosen element of dists that is greater than zero.
+// At least one element must be positive.
+func pickUniformPositive(src randSource, dists []float64) int {
+	positive := 0
+	for _, d := range dists {
+		if d > 0 {
+			positive++
+		}
+	}
+
+	n := src.IntN(positive)
+	picked := -1
+
+	for i, d := range dists {
+		if d > 0 {
+			picked = i
+			if n == 0 {
+				break
+			}
+			n--
+		}
+	}
+
+	return picked
 }

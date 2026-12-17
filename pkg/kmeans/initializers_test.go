@@ -1,6 +1,8 @@
 package kmeans_test
 
 import (
+	"fmt"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"testing"
@@ -202,12 +204,65 @@ func (s *InitializersSuite) TestSmartCentroidsFewerDistinctPointsThanKReturnsKWi
 	}
 }
 
-func (s *InitializersSuite) TestSmartCentroidsMixedDimensionsReturnsNilWithoutPanicking() {
-	points := []kmeans.Point{{1, 1}, {2, 2, 2}, {3, 3}}
+func invalidInitializerInputs() []struct {
+	name   string
+	points []kmeans.Point
+	k      int
+} {
+	return []struct {
+		name   string
+		points []kmeans.Point
+		k      int
+	}{
+		{"nil points", nil, 1},
+		{"empty points", []kmeans.Point{}, 1},
+		{"k is zero", []kmeans.Point{{1, 1}, {2, 2}}, 0},
+		{"k is negative", []kmeans.Point{{1, 1}, {2, 2}}, -1},
+		{"k exceeds number of points", []kmeans.Point{{1, 1}, {2, 2}}, 3},
+		{"zero dimensions", []kmeans.Point{{}, {}}, 1},
+		{"mixed dimensions", []kmeans.Point{{1, 1}, {2, 2, 2}, {3, 3}}, 2},
+		{"NaN coordinate", []kmeans.Point{{1, 1}, {math.NaN(), 2}}, 1},
+		{"+Inf coordinate", []kmeans.Point{{1, 1}, {math.Inf(1), 2}}, 1},
+		{"-Inf coordinate", []kmeans.Point{{1, 1}, {2, math.Inf(-1)}}, 2},
+	}
+}
 
-	var centroids []kmeans.Point
-	s.Require().NotPanics(func() { centroids = kmeans.SmartCentroids(points, 2) })
-	s.Nil(centroids)
+func (s *InitializersSuite) TestInitializersReturnNilForInvalidInputWithoutPanicking() {
+	initializers := map[string]kmeans.InitializeCentroidsFunction{
+		"RandomCentroids":    kmeans.RandomCentroids,
+		"SmartCentroids":     kmeans.SmartCentroids,
+		"NewRandomCentroids": kmeans.NewRandomCentroids(newSeeded(1)),
+		"NewSmartCentroids":  kmeans.NewSmartCentroids(newSeeded(1)),
+		"NewRandom(nil)":     kmeans.NewRandomCentroids(nil),
+		"NewSmart(nil)":      kmeans.NewSmartCentroids(nil),
+	}
+
+	for name, initialize := range initializers {
+		for _, tc := range invalidInitializerInputs() {
+			s.Run(name+"/"+tc.name, func() {
+				var centroids []kmeans.Point
+
+				s.Require().NotPanics(func() { centroids = initialize(tc.points, tc.k) })
+				s.Nil(centroids)
+			})
+		}
+	}
+}
+
+func (s *InitializersSuite) TestInitializersReturnExactlyKCentroidsForValidInput() {
+	initializers := map[string]kmeans.InitializeCentroidsFunction{
+		"RandomCentroids":   kmeans.RandomCentroids,
+		"SmartCentroids":    kmeans.SmartCentroids,
+		"NewSmartCentroids": kmeans.NewSmartCentroids(newSeeded(5)),
+	}
+
+	for name, initialize := range initializers {
+		for k := 1; k <= len(seededPoints); k++ {
+			s.Run(fmt.Sprintf("%s/k=%d", name, k), func() {
+				s.Len(initialize(seededPoints, k), k)
+			})
+		}
+	}
 }
 
 func (s *InitializersSuite) TestSmartCentroidsPicksOneCentroidFromEachFarApartGroup() {
@@ -311,6 +366,8 @@ func (s *InitializersSuite) TestNewSmartCentroidsKeepsSmartCentroidsGuarantees()
 
 	mixed := []kmeans.Point{{1, 1}, {2, 2, 2}}
 	s.Nil(kmeans.NewSmartCentroids(newSeeded(3))(mixed, 2))
+
+	s.Len(kmeans.SmartCentroids([]kmeans.Point{{1, 1}, {2, 2}}, 1), 1)
 }
 
 func (s *InitializersSuite) TestKMeansWithSeededInitializerIsReproducible() {
@@ -326,5 +383,28 @@ func (s *InitializersSuite) TestKMeansWithSeededInitializerIsReproducible() {
 			s.Equal(wantC, c, "run %d", run)
 			s.Equal(wantA, a, "run %d", run)
 		}
+	}
+}
+
+func (s *InitializersSuite) TestSmartCentroidsNeverRepeatsDistinctPointsWhenEnoughExist() {
+	points := []kmeans.Point{{0}, {0}, {0}, {0}, {1}, {2}}
+
+	for run := 0; run < 200; run++ {
+		centroids := kmeans.SmartCentroids(points, 3)
+
+		s.Require().Len(centroids, 3, "run %d", run)
+
+		for _, c := range centroids {
+			s.Equal(1, countPoint(c, centroids), "run %d: %v repeats", run, centroids)
+		}
+	}
+}
+
+func (s *InitializersSuite) TestSmartCentroidsHugeCoordinatesReturnKCentroids() {
+	huge := math.MaxFloat64
+	points := []kmeans.Point{{-huge, -huge}, {huge, huge}, {0, 0}, {huge, -huge}}
+
+	for run := 0; run < 50; run++ {
+		s.Require().Len(kmeans.SmartCentroids(points, 4), 4, "run %d", run)
 	}
 }
