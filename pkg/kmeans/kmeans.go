@@ -41,6 +41,8 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // either (see InitializeCentroidsFunction). The centroids returned by initializeCentroids
 // are deep-copied before use, so the returned centroids never share memory with points.
 //
+// A run that stops at the maximum number of iterations can leave a cluster without points.
+//
 // Fit does the same and also reports the SSE, the iterations that ran and whether they converged.
 func KMeans(
 	points []Point,
@@ -59,47 +61,20 @@ func KMeans(
 	return result.Centroids, result.Assignments, nil
 }
 
-// assignPoints sets assignments[i] to the index of the centroid nearest to points[i]
+// assignPoints sets assignments[i] to the index of the centroid nearest to point i
 // and reports whether any assignment changed.
-func assignPoints(points, centroids []Point, assignments []int) bool {
+func assignPoints(data dataset, centroids []Point, assignments []int) bool {
 	changed := false
+	scaledCentroids := data.scale(centroids)
 
-	for i, point := range points {
-		if closest := findClosestIndex(point, centroids); closest != assignments[i] {
+	for i, point := range data.scaled {
+		if closest, _ := data.closest(point, scaledCentroids); closest != assignments[i] {
 			assignments[i] = closest
 			changed = true
 		}
 	}
 
 	return changed
-}
-
-// findClosestIndex returns the index of the centroid closest to the given point.
-//
-// Parameters:
-// - point: the n-dimensional data point to assign.
-// - centroids: a slice of current centroids.
-//
-// Returns:
-//   - the index of the nearest centroid (ties → lowest index), or -1 if centroids is empty.
-//     Returns 0 if all distances are infinite, or if the distance to centroid 0 is NaN.
-func findClosestIndex(point Point, centroids []Point) int {
-	if len(centroids) == 0 {
-		return -1
-	}
-
-	minDist := distanceSquaredSameDim(point, centroids[0])
-	closestIndex := 0
-
-	for index, centroid := range centroids[1:] {
-		distance := distanceSquaredSameDim(point, centroid)
-		if distance < minDist {
-			minDist = distance
-			closestIndex = index + 1
-		}
-	}
-
-	return closestIndex
 }
 
 // clusterMeans computes cluster means. Its buffers are reused between updates.
@@ -149,11 +124,11 @@ func (m *clusterMeans) update(points, centroids []Point, assignments []int) (emp
 			scaledMean(mean, points, assignments, j, m.counts[j])
 		}
 
-		moved = max(moved, distanceSquaredSameDim(mean, centroid))
+		moved = max(moved, distance(mean, centroid))
 		copy(centroid, mean)
 	}
 
-	return empty, math.Sqrt(moved)
+	return empty, moved
 }
 
 // scaledMean sets mean to the mean of the count points assigned to cluster. It divides before adding, so
@@ -179,25 +154,24 @@ func scaledMean(mean Point, points []Point, assignments []int, cluster, count in
 //
 // Each one becomes a copy of the point farthest from its nearest centroid in use, where already relocated
 // centroids count as in use. Clusters that become empty in the same update therefore get different locations.
-// A centroid keeps its position when every point is at distance 0 from a centroid in use; with at least
-// len(centroids) distinct points this only happens when tiny distances underflow to 0.
+// A centroid keeps its position when every point is at distance 0 from a centroid in use.
 //
 // empty holds the indexes of the empty clusters. At least one cluster must not be empty.
-func relocateEmptyCentroids(points, centroids []Point, empty []int) bool {
+func relocateEmptyCentroids(data dataset, centroids []Point, empty []int) bool {
 	if len(empty) == 0 {
 		return false
 	}
 
 	inUse := make([]Point, 0, len(centroids))
-	for j, centroid := range centroids {
+	for j, centroid := range data.scale(centroids) {
 		if !slices.Contains(empty, j) {
 			inUse = append(inUse, centroid)
 		}
 	}
 
-	nearest := make([]float64, len(points))
-	for i, point := range points {
-		nearest[i] = distanceSquaredSameDim(point, inUse[findClosestIndex(point, inUse)])
+	nearest := make([]float64, len(data.scaled))
+	for i, point := range data.scaled {
+		_, nearest[i] = data.closest(point, inUse)
 	}
 
 	relocated := false
@@ -214,12 +188,10 @@ func relocateEmptyCentroids(points, centroids []Point, empty []int) bool {
 			break
 		}
 
-		centroids[j] = clonePoint(points[farthest])
+		centroids[j] = clonePoint(data.points[farthest])
 		relocated = true
 
-		for i, point := range points {
-			nearest[i] = min(nearest[i], distanceSquaredSameDim(point, centroids[j]))
-		}
+		data.lowerSeparations(nearest, farthest)
 	}
 
 	return relocated

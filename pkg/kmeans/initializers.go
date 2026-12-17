@@ -104,19 +104,23 @@ func smartCentroids(src randSource, points []Point, k int) []Point {
 		return nil
 	}
 
+	data := newDataset(points, nil)
+	newest := src.IntN(len(points))
 	centroids := make([]Point, 1, k)
-	centroids[0] = points[src.IntN(len(points))]
+	centroids[0] = points[newest]
 
-	// minDist[i] is the squared distance from point i to its nearest chosen centroid. Only the newest
+	// minDist[i] is the separation between point i and its nearest chosen centroid. Only the newest
 	// centroid can change it, so each round costs O(n) instead of O(n*len(centroids)).
 	minDist := make([]float64, len(points))
-	for i, p := range points {
-		minDist[i] = distanceSquaredSameDim(p, centroids[0])
+	for i := range minDist {
+		minDist[i] = math.Inf(1)
 	}
+	data.lowerSeparations(minDist, newest)
 
 	for len(centroids) < k {
+		weights := data.weights(minDist)
 		total := 0.0
-		for _, d := range minDist {
+		for _, d := range weights {
 			total += d
 		}
 
@@ -129,15 +133,11 @@ func smartCentroids(src randSource, points []Point, k int) []Point {
 			break
 		}
 
-		next := points[pickWeighted(src, minDist, total)]
-		centroids = append(centroids, next)
+		newest = pickWeighted(src, weights, total)
+		centroids = append(centroids, points[newest])
 
 		if len(centroids) < k {
-			for i, p := range points {
-				if d := distanceSquaredSameDim(p, next); d < minDist[i] {
-					minDist[i] = d
-				}
-			}
+			data.lowerSeparations(minDist, newest)
 		}
 	}
 
@@ -145,13 +145,8 @@ func smartCentroids(src randSource, points []Point, k int) []Point {
 }
 
 // pickWeighted returns the index of a point drawn with probability proportional to its weight in dists.
-// total is the sum of dists and must be positive. It never returns an index whose weight is zero.
+// total is the sum of dists and must be positive and finite. It never returns an index whose weight is zero.
 func pickWeighted(src randSource, dists []float64, total float64) int {
-	// Overflowed squared distances make proportions meaningless: fall back to a uniform pick.
-	if math.IsInf(total, 0) || math.IsNaN(total) {
-		return pickUniformPositive(src, dists)
-	}
-
 	threshold := src.Float64() * total
 	cumulative := 0.0
 	last := -1
@@ -169,30 +164,4 @@ func pickWeighted(src randSource, dists []float64, total float64) int {
 	}
 
 	return last
-}
-
-// pickUniformPositive returns the index of a uniformly chosen element of dists that is greater than zero.
-// At least one element must be positive.
-func pickUniformPositive(src randSource, dists []float64) int {
-	positive := 0
-	for _, d := range dists {
-		if d > 0 {
-			positive++
-		}
-	}
-
-	n := src.IntN(positive)
-	picked := -1
-
-	for i, d := range dists {
-		if d > 0 {
-			picked = i
-			if n == 0 {
-				break
-			}
-			n--
-		}
-	}
-
-	return picked
 }

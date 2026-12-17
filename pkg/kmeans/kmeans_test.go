@@ -15,13 +15,12 @@ func TestKmeansSuite(t *testing.T) {
 	suite.Run(t, new(KmeansSuite))
 }
 
-func (s *KmeansSuite) TestFindClosestIndexEmptyCentroids() {
-	point := Point{1, 2}
-	centroids := []Point{}
+// findClosestIndex returns the index of the centroid closest to point.
+func findClosestIndex(point Point, centroids []Point) int {
+	data := newDataset([]Point{point}, centroids)
+	index, _ := data.closest(data.scaled[0], data.scale(centroids))
 
-	result := findClosestIndex(point, centroids)
-
-	s.Equal(-1, result)
+	return index
 }
 
 func (s *KmeansSuite) TestFindClosestIndexSingleCentroid() {
@@ -89,12 +88,9 @@ func (s *KmeansSuite) TestFindClosestIndexAllDistancesOverflowReturnsFirst() {
 	s.Equal(0, findClosestIndex(point, centroids))
 }
 
-func (s *KmeansSuite) TestFindClosestIndexAllDistancesNaNReturnsFirst() {
-	// Inf - Inf = NaN, so every distance is NaN and no comparison succeeds.
-	point := Point{math.Inf(1)}
-	centroids := []Point{{math.Inf(1)}, {math.Inf(1)}}
-
-	s.Equal(0, findClosestIndex(point, centroids))
+func (s *KmeansSuite) TestFindClosestIndexComparesDistancesWhoseSquaresOverflow() {
+	s.Equal(1, findClosestIndex(Point{0, 0}, []Point{{0, 1e300}, {1e200, 0}}))
+	s.Equal(1, findClosestIndex(Point{math.MaxFloat64}, []Point{{-math.MaxFloat64}, {0}, {-1e300}}))
 }
 
 func (s *KmeansSuite) TestFindClosestIndexFiniteDistanceBeatsEarlierOverflow() {
@@ -356,7 +352,7 @@ func (s *KmeansSuite) TestRelocateEmptyCentroidsMovesToPointFarthestFromOtherCen
 	centroids := []Point{{0}, {10}}
 	points := []Point{{0}, {1}, {9}}
 
-	s.True(relocateEmptyCentroids(points, centroids, []int{1}))
+	s.True(relocateEmptyCentroids(newDataset(points, nil), centroids, []int{1}))
 
 	s.Equal([]Point{{0}, {9}}, centroids)
 }
@@ -364,26 +360,25 @@ func (s *KmeansSuite) TestRelocateEmptyCentroidsMovesToPointFarthestFromOtherCen
 func (s *KmeansSuite) TestRelocateEmptyCentroidsWithoutEmptyClusterIsNoop() {
 	centroids := []Point{{3, 3}}
 
-	s.False(relocateEmptyCentroids([]Point{{0, 0}}, centroids, nil))
+	s.False(relocateEmptyCentroids(newDataset([]Point{{0, 0}}, nil), centroids, nil))
 
 	s.Equal([]Point{{3, 3}}, centroids)
 }
 
 func (s *KmeansSuite) TestRelocateEmptyCentroidsKeepsPositionWhenNoPointIsFartherAway() {
-	// The points differ, but their squared distance underflows to 0.
-	centroids := []Point{{0}, {7}}
-	points := []Point{{0}, {1e-200}}
+	centroids := []Point{{0}, {1}, {7}}
+	points := []Point{{0}, {0}, {1}}
 
-	s.False(relocateEmptyCentroids(points, centroids, []int{1}))
+	s.False(relocateEmptyCentroids(newDataset(points, nil), centroids, []int{2}))
 
-	s.Equal([]Point{{0}, {7}}, centroids)
+	s.Equal([]Point{{0}, {1}, {7}}, centroids)
 }
 
 func (s *KmeansSuite) TestRelocateEmptyCentroidsDoesNotAliasPoints() {
 	centroids := []Point{{0, 0}, {1, 1}}
 	points := []Point{{0, 0}, {1, 1}, {5, 5}}
 
-	relocateEmptyCentroids(points, centroids, []int{1})
+	relocateEmptyCentroids(newDataset(points, nil), centroids, []int{1})
 	centroids[1][0] = 99
 
 	s.Equal(Point{5, 5}, points[2], "relocated centroid must be a copy of the point")
