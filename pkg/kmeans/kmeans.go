@@ -1,6 +1,9 @@
 package kmeans
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Point represents a point in n-dimensional space.
 // Example: [2.5, 3.1, 0.8] is a 3-dimensional point.
@@ -22,7 +25,7 @@ type InitializeCentroidsFunction func(points []Point, k int) []Point
 // - points: a slice of n-dimensional data points to cluster.
 // - k: the number of clusters to form.
 // - iterations: the maximum number of centroid updates. KMeans stops earlier once an update changes
-// no assignment and leaves no cluster empty (the centroids can no longer move). 0 returns the
+// no assignment and relocates no empty cluster (the centroids can no longer move). 0 returns the
 // initial centroids.
 // - initializeCentroids: a function that initializes the initial cluster centroids.
 //
@@ -74,19 +77,19 @@ func KMeans(
 		}
 
 		// Update centroids by calculating the mean of assigned points
-		hadEmptyCluster := false
+		var empty []int
 		for j := range centroids {
 			if len(clusters[j]) > 0 {
 				centroids[j] = mean(clusters[j])
 			} else {
-				hadEmptyCluster = true
-				handleEmptyCentroid(j, centroids, points)
+				empty = append(empty, j)
 			}
 		}
+		relocated := relocateEmptyCentroids(points, centroids, empty)
 
 		// Reassign after every update, so the returned assignments always match the returned centroids.
-		// Unchanged assignments without an empty cluster mean the next update gives the same centroids.
-		if changed := assignPoints(points, centroids, assignments); !changed && !hadEmptyCluster {
+		// Unchanged assignments without a relocation mean the next update gives the same centroids.
+		if changed := assignPoints(points, centroids, assignments); !changed && !relocated {
 			break
 		}
 	}
@@ -116,11 +119,11 @@ func assignPoints(points, centroids []Point, assignments []int) bool {
 // - centroids: a slice of current centroids.
 //
 // Returns:
-//   - the index of the nearest centroid. Returns -1 if centroids slice is empty.
-//     If distances are all infinite or NaN, returns 0.
+//   - the index of the nearest centroid (ties → lowest index), or -1 if centroids is empty.
+//     Returns 0 if all distances are infinite, or if the distance to centroid 0 is NaN.
 func findClosestIndex(point Point, centroids []Point) int {
 	if len(centroids) == 0 {
-		return -1 // no centroids to compare
+		return -1
 	}
 
 	minDist := distanceSquaredSameDim(point, centroids[0])
@@ -137,36 +140,53 @@ func findClosestIndex(point Point, centroids []Point) int {
 	return closestIndex
 }
 
-// handleEmptyCentroid reinitializes an empty cluster centroid.
+// relocateEmptyCentroids moves the centroids of empty clusters onto data points and reports whether
+// any of them moved.
 //
-// Parameters:
-// - centroidIdx: the index of the empty centroid to reinitialize.
-// - centroids: the slice of current centroid positions.
-// - points: the dataset used for clustering.
+// Each one becomes a copy of the point farthest from its nearest centroid in use, where already relocated
+// centroids count as in use. Clusters that become empty in the same update therefore get different locations.
+// A centroid keeps its position when every point is at distance 0 from a centroid in use; with at least
+// len(centroids) distinct points this only happens when tiny distances underflow to 0.
 //
-// The centroid is relocated to the data point farthest from it in order
-// to reduce clustering error and allow the algorithm to continue.
-// The new centroid is a copy of that point, so the centroid never shares memory
-// with points and later updates cannot modify the caller's data.
-func handleEmptyCentroid(
-	centroidIdx int,
-	centroids []Point,
-	points []Point,
-) {
-	var (
-		furthestPointIdx = -1
-		maxDist          = -1.0
-	)
+// empty holds the indexes of the empty clusters. At least one cluster must not be empty.
+func relocateEmptyCentroids(points, centroids []Point, empty []int) bool {
+	if len(empty) == 0 {
+		return false
+	}
 
-	for idx, point := range points {
-		d := distanceSquaredSameDim(point, centroids[centroidIdx])
-		if d > maxDist {
-			maxDist = d
-			furthestPointIdx = idx
+	inUse := make([]Point, 0, len(centroids))
+	for j, centroid := range centroids {
+		if !slices.Contains(empty, j) {
+			inUse = append(inUse, centroid)
 		}
 	}
 
-	if furthestPointIdx >= 0 {
-		centroids[centroidIdx] = clonePoint(points[furthestPointIdx])
+	nearest := make([]float64, len(points))
+	for i, point := range points {
+		nearest[i] = distanceSquaredSameDim(point, inUse[findClosestIndex(point, inUse)])
 	}
+
+	relocated := false
+
+	for _, j := range empty {
+		farthest := 0
+		for i, distance := range nearest {
+			if distance > nearest[farthest] {
+				farthest = i
+			}
+		}
+
+		if nearest[farthest] == 0 {
+			break
+		}
+
+		centroids[j] = clonePoint(points[farthest])
+		relocated = true
+
+		for i, point := range points {
+			nearest[i] = min(nearest[i], distanceSquaredSameDim(point, centroids[j]))
+		}
+	}
+
+	return relocated
 }

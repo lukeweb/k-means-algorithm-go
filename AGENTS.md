@@ -17,7 +17,7 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `handleEmptyCentroid` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `relocateEmptyCentroids` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `sameDimensions` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
@@ -35,9 +35,9 @@ public API stability, correctness, documentation and tests matter more than feat
 2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
    ties → lowest index).
 3. Repeat at most `iterations` times:
-   - recompute each centroid as the mean of its points; an empty cluster's centroid is moved to the point
-     farthest from it (`handleEmptyCentroid`);
-   - reassign all points; stop early if no assignment changed and no cluster was empty (fixed point).
+   - recompute each centroid as the mean of its points, then move each empty cluster's centroid to the point
+     farthest from its nearest centroid in use, so no two end up in the same place (`relocateEmptyCentroids`);
+   - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point).
 4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
 
 `KMeans` calls `ValidatePoints` itself; `CalculateSSE`/`CalculateMSE` validate their own input and return errors.
@@ -73,7 +73,7 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 ## Known pitfalls (do not rely on / be careful when changing)
 
 - Centroids returned by `RandomCentroids` / `SmartCentroids` alias the input `Point` slices. `KMeans` deep-copies
-  the initializer output (`clonePoints`) and `handleEmptyCentroid` assigns a `clonePoint`, so `KMeans` never
+  the initializer output (`clonePoints`) and `relocateEmptyCentroids` assigns a `clonePoint`, so `KMeans` never
   modifies its input; keep it that way (never `copy` into a centroid, never return an input slice).
 - `distanceSquared` returns an error wrapping `ErrInconsistentDimensions` for points of different dimensions; it
   is used where input is not validated (`CalculateSSE`). Hot loops on validated data (`KMeans`, `SmartCentroids`)

@@ -185,7 +185,7 @@ func (s *KmeansSuite) TestKMeansZeroIterationsReturnsInitialCentroidsAndNearestA
 	s.Equal([]int{0, 0, 0, 1, 1, 1}, assignments, "points are assigned to the nearest initial centroid")
 }
 
-// Regression (H3): assignments used to be computed before the last centroid update.
+// Assignments must be computed after the last centroid update, not before it.
 func (s *KmeansSuite) TestKMeansAssignmentsMatchCentroidsAfterLastUpdate() {
 	points := []Point{{0}, {2}, {3}, {10}}
 
@@ -297,25 +297,86 @@ func (s *KmeansSuite) TestKMeansEmptyClusterIsRelocatedToFarthestPoint() {
 
 	s.Require().Len(centroids, 2)
 	s.InDeltaSlice(Point{1, 1}, centroids[0], 1e-9, "mean of all points")
-	s.InDeltaSlice(Point{0, 0}, centroids[1], 1e-9, "moved to the point farthest from {50,50}")
+	s.InDeltaSlice(Point{0, 0}, centroids[1], 1e-9, "moved to the point farthest from {1,1}")
 }
 
-func (s *KmeansSuite) TestHandleEmptyCentroidMovesToFarthestPoint() {
+func (s *KmeansSuite) TestKMeansSeveralEmptyClustersMoveToDifferentPoints() {
+	testCases := map[string]struct {
+		points  []Point
+		initial []Point
+	}{
+		"two empty clusters": {
+			points:  []Point{{0}, {1}, {2}},
+			initial: []Point{{0}, {100}, {101}},
+		},
+		"farthest location occurs twice in the data": {
+			points:  []Point{{0}, {0}, {1}, {2}},
+			initial: []Point{{1}, {100}, {101}},
+		},
+		"three empty clusters in 2D": {
+			points:  []Point{{0, 0}, {0, 4}, {4, 0}, {4, 4}},
+			initial: []Point{{0, 0}, {90, 90}, {91, 91}, {92, 92}},
+		},
+	}
+
+	for name, testCase := range testCases {
+		s.Run(name, func() {
+			k := len(testCase.initial)
+
+			centroids, _, err := KMeans(testCase.points, k, 1, fixedCentroids(testCase.initial...))
+			s.Require().NoError(err)
+
+			s.Len(centroids, k)
+			s.Equal(k, countDistinctPoints(centroids, k), "duplicate centroids: %v", centroids)
+		})
+	}
+}
+
+func (s *KmeansSuite) TestKMeansRecoversEveryLocationAfterSeveralEmptyClusters() {
+	points := []Point{{0}, {1}, {2}}
+
+	centroids, _, err := KMeans(points, 3, 10, fixedCentroids(Point{0}, Point{100}, Point{101}))
+	s.Require().NoError(err)
+
+	s.ElementsMatch(points, centroids)
+}
+
+func (s *KmeansSuite) TestRelocateEmptyCentroidsMovesToPointFarthestFromOtherCentroids() {
+	// {9} is nearest to the old position of the empty centroid, but farthest from the one in use.
+	centroids := []Point{{0}, {10}}
+	points := []Point{{0}, {1}, {9}}
+
+	s.True(relocateEmptyCentroids(points, centroids, []int{1}))
+
+	s.Equal([]Point{{0}, {9}}, centroids)
+}
+
+func (s *KmeansSuite) TestRelocateEmptyCentroidsWithoutEmptyClusterIsNoop() {
+	centroids := []Point{{3, 3}}
+
+	s.False(relocateEmptyCentroids([]Point{{0, 0}}, centroids, nil))
+
+	s.Equal([]Point{{3, 3}}, centroids)
+}
+
+func (s *KmeansSuite) TestRelocateEmptyCentroidsKeepsPositionWhenNoPointIsFartherAway() {
+	// The points differ, but their squared distance underflows to 0.
+	centroids := []Point{{0}, {7}}
+	points := []Point{{0}, {1e-200}}
+
+	s.False(relocateEmptyCentroids(points, centroids, []int{1}))
+
+	s.Equal([]Point{{0}, {7}}, centroids)
+}
+
+func (s *KmeansSuite) TestRelocateEmptyCentroidsDoesNotAliasPoints() {
 	centroids := []Point{{0, 0}, {1, 1}}
 	points := []Point{{0, 0}, {1, 1}, {5, 5}}
 
-	handleEmptyCentroid(1, centroids, points)
+	relocateEmptyCentroids(points, centroids, []int{1})
+	centroids[1][0] = 99
 
-	s.Equal(Point{5, 5}, centroids[1])
-	s.Equal(Point{0, 0}, centroids[0], "other centroids are untouched")
-}
-
-func (s *KmeansSuite) TestHandleEmptyCentroidWithoutPointsIsNoop() {
-	centroids := []Point{{3, 3}}
-
-	handleEmptyCentroid(0, centroids, nil)
-
-	s.Equal([]Point{{3, 3}}, centroids)
+	s.Equal(Point{5, 5}, points[2], "relocated centroid must be a copy of the point")
 }
 
 // aliasingCentroids returns an initializer that returns the input points at the given
@@ -342,7 +403,7 @@ func deepCopy(points []Point) []Point {
 
 func (s *KmeansSuite) TestKMeansDoesNotMutateInputOnEmptyCluster() {
 	// Both initial centroids are {0,0}; ties go to index 0, so cluster 1 is empty and
-	// handleEmptyCentroid relocates it to {10,10}. Before the fix this overwrote points[1].
+	// its centroid is relocated to {10,10}. That must not write into points[1], which the centroid came from.
 	points := []Point{{0, 0}, {0, 0}, {10, 10}}
 	original := deepCopy(points)
 
@@ -375,7 +436,7 @@ func (s *KmeansSuite) TestKMeansDoesNotMutateInputWithBuiltInInitializers() {
 
 func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
 	for _, iterations := range []int{0, 1, 5} {
-		// Initial centroids {0,0},{0,0},{10,10} leave cluster 1 empty, so handleEmptyCentroid runs.
+		// Initial centroids {0,0},{0,0},{10,10} leave cluster 1 empty, so its centroid is relocated.
 		points := []Point{{0, 0}, {0, 0}, {10, 10}, {20, 20}}
 		original := deepCopy(points)
 
@@ -389,14 +450,4 @@ func (s *KmeansSuite) TestKMeansReturnedCentroidsDoNotAliasInput() {
 
 		s.Equal(original, points, "iterations=%d: changing returned centroids must not change input", iterations)
 	}
-}
-
-func (s *KmeansSuite) TestHandleEmptyCentroidDoesNotAliasPoints() {
-	centroids := []Point{{0, 0}, {1, 1}}
-	points := []Point{{0, 0}, {1, 1}, {5, 5}}
-
-	handleEmptyCentroid(1, centroids, points)
-	centroids[1][0] = 99
-
-	s.Equal(Point{5, 5}, points[2], "relocated centroid must be a copy of the point")
 }

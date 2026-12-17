@@ -12,7 +12,7 @@ clustering algorithm in Go. It groups n-dimensional points into `k` clusters usi
   - `NewRandomCentroids(r)` / `NewSmartCentroids(r)` – the same, with your own `math/rand/v2` source for
     reproducible results
 - Pluggable initialization via `InitializeCentroidsFunction`
-- Empty-cluster handling (an empty centroid is moved to the farthest point)
+- Empty-cluster handling (each empty cluster's centroid moves to the point farthest from the centroids in use)
 - Min-max normalization (`NormalizePoints`) to put all dimensions on the `[0, 1]` scale
 - Quality metrics: Sum of Squared Errors (`CalculateSSE`) and Mean Squared Error (`CalculateMSE`)
 - Input validation (`ValidatePoints`) with sentinel errors usable with `errors.Is`
@@ -98,7 +98,7 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 |---|---|
 | `type Point []float64` | A point in n-dimensional space. |
 | `type InitializeCentroidsFunction func(points []Point, k int) []Point` | Strategy used by `KMeans` to choose the starting centroids. Must return exactly `k` finite centroids of the points' dimension. |
-| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and no cluster empty. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
+| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and relocates no empty cluster. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
 | `RandomCentroids(points []Point, k int) []Point` | Chooses `k` distinct random points as centroids. Panics on invalid input when called directly. |
 | `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Always returns `k` centroids; with fewer than `k` distinct points some centroids repeat. Called directly, returns `nil` for points of mixed dimensions and panics on empty input. |
 | `NewRandomCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `RandomCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
@@ -185,8 +185,8 @@ Be aware of the following when using the library in other projects:
 - **Not every function validates its input.** `KMeans`, `CalculateSSE` and `CalculateMSE` return errors.
   `RandomCentroids`, `SmartCentroids` (except for mixed dimensions) and `NormalizePoints` can panic on invalid
   input when called directly; call `ValidatePoints` first.
-- **Convergence is exact, not tolerance-based** – `KMeans` stops once an update changes no assignment and leaves
-  no cluster empty, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
+- **Convergence is exact, not tolerance-based** – `KMeans` stops once an update changes no assignment and
+  relocates no empty cluster, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
 - **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;
   `SmartCentroids` called directly then repeats centroids to return `k`.
 - **Random source** – `RandomCentroids` and `SmartCentroids` use the global `math/rand/v2` source; use
