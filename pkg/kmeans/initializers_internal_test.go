@@ -71,18 +71,25 @@ func TestSmartCentroidsDeterministicSelection(t *testing.T) {
 			want:   []Point{{0}, {2}}, // weights 1 and 4, threshold 2.5
 		},
 		{
-			name:   "overflowing sum of distances falls back to a uniform pick among positive distances",
+			name:   "squared distances that would overflow still weight the pick",
 			src:    fakeRand{float: 0.9, intN: 0},
 			points: []Point{{-huge}, {-huge}, {huge}, {0}},
 			k:      2,
-			want:   []Point{{-huge}, {huge}},
+			want:   []Point{{-huge}, {0}}, // weights 4 and 1, threshold 4.5
 		},
 		{
-			name:   "overflowing distances pick the nth positive-distance point",
+			name:   "squared distances that would overflow favour the farther point",
 			src:    fakeRand{float: 0.9, intN: 0},
 			points: []Point{{-huge}, {0}, {huge}},
 			k:      2,
-			want:   []Point{{-huge}, {0}},
+			want:   []Point{{-huge}, {huge}}, // weights 1 and 4, threshold 4.5
+		},
+		{
+			name:   "squared distances that would underflow still tell points apart",
+			src:    fakeRand{float: 0.9, intN: 0},
+			points: []Point{{0}, {math.SmallestNonzeroFloat64}},
+			k:      2,
+			want:   []Point{{0}, {math.SmallestNonzeroFloat64}},
 		},
 	}
 
@@ -100,17 +107,6 @@ func TestSmartCentroidsDeterministicSelection(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestSmartCentroidsOverflowPicksSecondPositiveWhenIndexAdvances(t *testing.T) {
-	huge := math.MaxFloat64
-	points := []Point{{-huge}, {0}, {huge}}
-
-	got := smartCentroids(fakeRand{intN: 1}, points, 2)
-
-	if len(got) != 2 || got[1][0] != huge {
-		t.Fatalf("got %v, want second centroid %v", got, huge)
 	}
 }
 

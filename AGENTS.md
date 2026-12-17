@@ -17,13 +17,14 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/fit.go` | `Fit`, `Result`, `Option` and the `With*` options, `fit` (validation, restarts), `lloyd` (the iterations), `ErrInvalidTolerance`, `ErrInvalidRestarts` |
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `clusterMeans`, `relocateEmptyCentroids` |
+| `pkg/kmeans/fit.go` | `Fit`, `Result`, `Option` and the `With*` options, `fit` (validation, restarts), `lloyd` (the iterations), `hasEmptyCluster`, `ErrInvalidTolerance`, `ErrInvalidRestarts`, `ErrNilOption` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `clusterMeans`, `relocateEmptyCentroids` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `pickWeighted` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`, validates, returns error) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
 | `pkg/kmeans/validator.go` | `ValidatePoints`, `validateShape`, `validateInitialCentroids`, `countDistinctPoints`, `allFinite` + sentinel `Err*` variables |
-| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `findMin`, `findMax` (unexported helpers) |
+| `pkg/kmeans/scaling.go` | `dataset` (distances without overflow or underflow): `closest`, `lowerSeparations`, `sse`, `weights`, `scale` |
+| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `distance`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
 
@@ -35,14 +36,14 @@ public API stability, correctness, documentation and tests matter more than feat
    (`countDistinctPoints`); then
    `initializeCentroids(points, k)` → initial centroids, checked by `validateInitialCentroids` (exactly `k`, same
    dimension, finite). Any failure returns `(nil, nil, err)` with a sentinel error from `validator.go`.
-2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
+2. Assign each point to the nearest centroid (`assignPoints` → `dataset.closest`, Euclidean distance,
    ties → lowest index).
 3. Repeat at most `iterations` times:
    - recompute each centroid as the mean of its points (`clusterMeans`, finite even if the sum overflows), then move
      each empty cluster's centroid to the point farthest from its nearest centroid in use, so no two end up in the
      same place (`relocateEmptyCentroids`);
    - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point),
-     or, with `WithTolerance`, if no centroid moved farther than the tolerance.
+     or, with `WithTolerance`, if no centroid moved farther than the tolerance and no cluster is empty.
 4. Return the centroids and assignments (`Fit`: the run with the lowest SSE); every assignment is the nearest
    returned centroid.
 
@@ -93,7 +94,11 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
   (`NormalizePoints` via `validateShape`, which `ValidatePoints` shares so error order stays identical).
 - `SmartCentroids` keeps a min-distance array updated against the newest centroid only, and never picks a point at
   zero distance from a chosen centroid while one at positive distance exists. Changing the order of random draws
-  changes seeded results; `pickWeighted` handles overflowing distance sums (uniform pick among positive distances).
+  changes seeded results.
+- Squared distances of very large or small coordinates overflow or underflow. `KMeans`, `Fit` and `SmartCentroids`
+  therefore measure distances only through `dataset`: squared distances for ordinary data, slower `math.Hypot`
+  distances on a scaled copy when any coordinate is extreme. Rescaling alone is not enough: it erases small
+  differences next to huge coordinates. Means and returned values use the original points.
 - Randomness uses `math/rand/v2` only (never `math/rand`). `RandomCentroids`/`SmartCentroids` use the global
   source; `NewRandomCentroids`/`NewSmartCentroids` use the caller's `*rand.Rand` (nil → global). Both paths share
   one implementation through the unexported `randSource` interface; keep it that way so seeded and global results

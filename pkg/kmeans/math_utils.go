@@ -1,6 +1,9 @@
 package kmeans
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // clonePoint returns a copy of p that does not share memory with it.
 // A nil point stays nil.
@@ -56,6 +59,17 @@ func distanceSquaredSameDim(p, q Point) float64 {
 	}
 
 	return sum
+}
+
+// distance returns the Euclidean distance between p and q, which must have the same length. Unlike the square
+// root of distanceSquaredSameDim it does not overflow or underflow on the way, but it is slower.
+func distance(p, q Point) float64 {
+	result := 0.0
+	for i := range p {
+		result = math.Hypot(result, p[i]-q[i])
+	}
+
+	return result
 }
 
 // findMin finds the minimum value for each coordinate (column) of the point set.

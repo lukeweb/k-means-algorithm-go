@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
 const defaultMaxIterations = 300
@@ -13,6 +14,8 @@ var (
 	ErrInvalidTolerance = errors.New("tolerance must be finite and not negative")
 	// ErrInvalidRestarts is returned by Fit when the number of runs is less than 1.
 	ErrInvalidRestarts = errors.New("number of restarts must be at least 1")
+	// ErrNilOption is returned by Fit when one of the options is nil.
+	ErrNilOption = errors.New("option must not be nil")
 )
 
 // Result is the outcome of Fit.
@@ -27,7 +30,9 @@ type Result struct {
 	// Iterations is the number of centroid updates that ran.
 	Iterations int
 	// Converged reports whether the run stopped because the centroids settled (see WithTolerance), rather
-	// than because it reached the maximum number of iterations.
+	// than because it reached the maximum number of iterations. Only a run that did not converge can have a
+	// cluster without points, unless points differ only in coordinates so small that they count as zero (below
+	// about 1e-313, in data that also has coordinates above about 1e298).
 	Converged bool
 }
 
@@ -48,7 +53,7 @@ func WithMaxIterations(n int) Option {
 }
 
 // WithTolerance stops a run once an update moves no centroid farther than tolerance (Euclidean distance, in
-// the units of the points). The default, 0, runs until no assignment changes.
+// the units of the points) and every cluster has points. The default, 0, runs until no assignment changes.
 func WithTolerance(tolerance float64) Option {
 	return func(c *config) { c.tolerance = tolerance }
 }
@@ -70,7 +75,7 @@ func WithRestarts(n int) Option {
 // Without options it uses SmartCentroids, at most 300 iterations, no tolerance and a single run.
 //
 // The error is nil on success. Otherwise it matches (errors.Is) one of the ValidatePoints errors,
-// ErrInvalidIterations, ErrNilInitializer, ErrInvalidTolerance, ErrInvalidRestarts,
+// ErrNilOption, ErrInvalidIterations, ErrNilInitializer, ErrInvalidTolerance, ErrInvalidRestarts,
 // ErrNotEnoughDistinctPoints or ErrInvalidInitialCentroids, and the Result is empty.
 //
 // Like KMeans, Fit does not modify points as long as the initializer does not.
@@ -81,6 +86,9 @@ func Fit(points []Point, k int, opts ...Option) (Result, error) {
 		restarts:      1,
 	}
 	for _, opt := range opts {
+		if opt == nil {
+			return Result{}, ErrNilOption
+		}
 		opt(&cfg)
 	}
 
@@ -100,7 +108,10 @@ func fit(points []Point, k int, cfg config) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %d distinct points, k=%d", ErrNotEnoughDistinctPoints, distinct, k)
 	}
 
-	var best Result
+	var (
+		best     Result
+		bestRoot scaledRoot
+	)
 
 	for run := range cfg.restarts {
 		initial := cfg.initializer(points, k)
@@ -108,9 +119,10 @@ func fit(points []Point, k int, cfg config) (Result, error) {
 			return Result{}, err
 		}
 
-		result := lloyd(points, clonePoints(initial), cfg.maxIterations, cfg.tolerance)
-		if run == 0 || result.SSE < best.SSE {
-			best = result
+		// The root decides between runs whose SSE overflows to +Inf or underflows to 0.
+		result, root := lloyd(newDataset(points, initial), clonePoints(initial), cfg.maxIterations, cfg.tolerance)
+		if run == 0 || result.SSE < best.SSE || (result.SSE == best.SSE && root.less(bestRoot)) {
+			best, bestRoot = result, root
 		}
 	}
 
@@ -132,29 +144,40 @@ func (c *config) validate() error {
 	}
 }
 
-// lloyd runs the k-means iterations, starting from centroids, which it modifies and returns.
-func lloyd(points, centroids []Point, maxIterations int, tolerance float64) Result {
-	result := Result{Centroids: centroids, Assignments: make([]int, len(points))}
-	assignPoints(points, centroids, result.Assignments)
+// lloyd runs the k-means iterations, starting from centroids, which it modifies and returns. It also returns
+// the square root of the SSE.
+func lloyd(data dataset, centroids []Point, maxIterations int, tolerance float64) (result Result, root scaledRoot) {
+	result = Result{Centroids: centroids, Assignments: make([]int, len(data.points))}
+	assignPoints(data, centroids, result.Assignments)
 
-	means := newClusterMeans(len(centroids), len(points[0]))
+	means := newClusterMeans(len(centroids), len(data.points[0]))
 
 	for !result.Converged && result.Iterations < maxIterations {
-		empty, moved := means.update(points, centroids, result.Assignments)
-		relocated := relocateEmptyCentroids(points, centroids, empty)
+		empty, moved := means.update(data.points, centroids, result.Assignments)
+		relocated := relocateEmptyCentroids(data, centroids, empty)
 
 		// Reassign after every update, so the returned assignments always match the returned centroids.
-		changed := assignPoints(points, centroids, result.Assignments)
+		changed := assignPoints(data, centroids, result.Assignments)
 		result.Iterations++
 
-		// Unchanged assignments without a relocation mean the next update gives the same centroids.
-		settled := !changed || (tolerance > 0 && moved <= tolerance)
+		// Unchanged assignments without a relocation mean the next update gives the same centroids. With a
+		// tolerance, the reassignment can have emptied a cluster, which the next update then relocates.
+		settled := !changed ||
+			(tolerance > 0 && moved <= tolerance && !hasEmptyCluster(result.Assignments, len(centroids)))
 		result.Converged = settled && !relocated
 	}
 
-	for i, point := range points {
-		result.SSE += distanceSquaredSameDim(point, centroids[result.Assignments[i]])
+	result.SSE, root = data.sse(centroids, result.Assignments)
+
+	return result, root
+}
+
+// hasEmptyCluster reports whether any of the k clusters has no points.
+func hasEmptyCluster(assignments []int, k int) bool {
+	used := make([]bool, k)
+	for _, j := range assignments {
+		used[j] = true
 	}
 
-	return result
+	return slices.Contains(used, false)
 }
