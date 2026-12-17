@@ -17,6 +17,7 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
+| `pkg/kmeans/fit.go` | `Fit`, `Result`, `Option` and the `With*` options, `fit` (validation, restarts), `lloyd` (the iterations), `ErrInvalidTolerance`, `ErrInvalidRestarts` |
 | `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `clusterMeans`, `relocateEmptyCentroids` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `sameDimensions` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
@@ -28,7 +29,9 @@ public API stability, correctness, documentation and tests matter more than feat
 
 ## Algorithm flow
 
-1. Validate: `ValidatePoints(points, k)`, `iterations >= 0`, initializer not `nil`, at least `k` distinct points
+`KMeans` and `Fit` share one implementation: `fit` validates and runs `lloyd` once per restart.
+
+1. Validate: `ValidatePoints(points, k)`, the options (`iterations >= 0`, initializer not `nil`, …), at least `k` distinct points
    (`countDistinctPoints`); then
    `initializeCentroids(points, k)` → initial centroids, checked by `validateInitialCentroids` (exactly `k`, same
    dimension, finite). Any failure returns `(nil, nil, err)` with a sentinel error from `validator.go`.
@@ -37,8 +40,10 @@ public API stability, correctness, documentation and tests matter more than feat
 3. Repeat at most `iterations` times:
    - recompute each centroid as the mean of its points (`clusterMeans`, finite even if the sum overflows), then move each empty cluster's centroid to the point
      farthest from its nearest centroid in use, so no two end up in the same place (`relocateEmptyCentroids`);
-   - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point).
-4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
+   - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point),
+     or, with `WithTolerance`, if no centroid moved farther than the tolerance.
+4. Return the centroids and assignments (`Fit`: the run with the lowest SSE); every assignment is the nearest
+   returned centroid.
 
 `KMeans` calls `ValidatePoints` itself; `CalculateSSE`/`CalculateMSE` validate their own input and return errors.
 The other exported functions do **not** validate and can panic on invalid input (documented in their doc comments).

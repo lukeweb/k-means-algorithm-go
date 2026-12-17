@@ -136,7 +136,7 @@ func TestClusterMeansUpdate(t *testing.T) {
 			dimensions := len(testCase.expected)
 			centroids := []Point{make(Point, dimensions)}
 
-			empty := newClusterMeans(1, dimensions).update(testCase.points, centroids, make([]int, len(testCase.points)))
+			empty, _ := newClusterMeans(1, dimensions).update(testCase.points, centroids, make([]int, len(testCase.points)))
 
 			assert.Empty(t, empty)
 			assert.InDeltaSlice(t, testCase.expected, centroids[0], 1e-9)
@@ -149,10 +149,13 @@ func TestClusterMeansUpdateKeepsClustersApartAcrossCalls(t *testing.T) {
 	centroids := []Point{{-1}, {-2}, {-3}}
 	means := newClusterMeans(3, 1)
 
-	assert.Equal(t, []int{1}, means.update(points, centroids, []int{0, 0, 2, 2}))
+	empty, moved := means.update(points, centroids, []int{0, 0, 2, 2})
+	assert.Equal(t, []int{1}, empty)
+	assert.InDelta(t, 18, moved, 1e-9, "the centroid of cluster 2 moved farthest, from -3 to 15")
 	assert.Equal(t, []Point{{1}, {-2}, {15}}, centroids, "the empty cluster keeps its centroid")
 
-	assert.Equal(t, []int{2}, means.update(points, centroids, []int{0, 1, 1, 1}))
+	empty, _ = means.update(points, centroids, []int{0, 1, 1, 1})
+	assert.Equal(t, []int{2}, empty)
 	assert.InDelta(t, 0, centroids[0][0], 1e-9, "nothing is carried over from the first call")
 	assert.InDelta(t, 32.0/3, centroids[1][0], 1e-9)
 	assert.Equal(t, Point{15}, centroids[2])
