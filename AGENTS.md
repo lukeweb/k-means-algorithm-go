@@ -17,28 +17,34 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `handleEmptyCentroid` |
+| `pkg/kmeans/fit.go` | `Fit`, `Result`, `Option` and the `With*` options, `fit` (validation, restarts), `lloyd` (the iterations), `ErrInvalidTolerance`, `ErrInvalidRestarts` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `clusterMeans`, `relocateEmptyCentroids` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `pickWeighted` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`, validates, returns error) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
 | `pkg/kmeans/validator.go` | `ValidatePoints`, `validateShape`, `validateInitialCentroids`, `countDistinctPoints`, `allFinite` + sentinel `Err*` variables |
-| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `mean`, `findMin`, `findMax` (unexported helpers) |
+| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
 
 ## Algorithm flow
 
-1. Validate: `ValidatePoints(points, k)`, `iterations >= 0`, initializer not `nil`, at least `k` distinct points
+`KMeans` and `Fit` share one implementation: `fit` validates and runs `lloyd` once per restart.
+
+1. Validate: `ValidatePoints(points, k)`, the options (`iterations >= 0`, initializer not `nil`, …), at least `k` distinct points
    (`countDistinctPoints`); then
    `initializeCentroids(points, k)` → initial centroids, checked by `validateInitialCentroids` (exactly `k`, same
    dimension, finite). Any failure returns `(nil, nil, err)` with a sentinel error from `validator.go`.
 2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
    ties → lowest index).
 3. Repeat at most `iterations` times:
-   - recompute each centroid as the mean of its points; an empty cluster's centroid is moved to the point
-     farthest from it (`handleEmptyCentroid`);
-   - reassign all points; stop early if no assignment changed and no cluster was empty (fixed point).
-4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
+   - recompute each centroid as the mean of its points (`clusterMeans`, finite even if the sum overflows), then move
+     each empty cluster's centroid to the point farthest from its nearest centroid in use, so no two end up in the
+     same place (`relocateEmptyCentroids`);
+   - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point),
+     or, with `WithTolerance`, if no centroid moved farther than the tolerance.
+4. Return the centroids and assignments (`Fit`: the run with the lowest SSE); every assignment is the nearest
+   returned centroid.
 
 `KMeans` calls `ValidatePoints` itself; `CalculateSSE`/`CalculateMSE` validate their own input and return errors.
 `NormalizePoints` validates too and returns an error. The initializers (`RandomCentroids`, `SmartCentroids`,
@@ -75,7 +81,7 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 ## Known pitfalls (do not rely on / be careful when changing)
 
 - Centroids returned by `RandomCentroids` / `SmartCentroids` alias the input `Point` slices. `KMeans` deep-copies
-  the initializer output (`clonePoints`) and `handleEmptyCentroid` assigns a `clonePoint`, so `KMeans` never
+  the initializer output (`clonePoints`) and `relocateEmptyCentroids` assigns a `clonePoint`, so `KMeans` never
   modifies its input; keep it that way (never `copy` into a centroid, never return an input slice).
 - `distanceSquared` returns an error wrapping `ErrInconsistentDimensions` for points of different dimensions; it
   is used where input is not validated (`CalculateSSE`). Hot loops on validated data (`KMeans`, `SmartCentroids`)
@@ -83,7 +89,7 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 - `KMeans` rejects datasets with fewer than `k` distinct points (`ErrNotEnoughDistinctPoints`, via
   `countDistinctPoints`) before calling the initializer. `SmartCentroids` called directly on such data returns `k`
   centroids with repeats.
-- The unexported `mean`, `findMin`, `findMax` panic on empty input; their exported callers validate first
+- The unexported `findMin`, `findMax` panic on empty input; their exported callers validate first
   (`NormalizePoints` via `validateShape`, which `ValidatePoints` shares so error order stays identical).
 - `SmartCentroids` keeps a min-distance array updated against the newest centroid only, and never picks a point at
   zero distance from a chosen centroid while one at positive distance exists. Changing the order of random draws

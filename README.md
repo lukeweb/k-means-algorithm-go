@@ -12,8 +12,9 @@ clustering algorithm in Go. It groups n-dimensional points into `k` clusters usi
   - `SmartCentroids` – [k-means++](https://en.wikipedia.org/wiki/K-means%2B%2B) seeding (spreads initial centroids)
   - `NewRandomCentroids(r)` / `NewSmartCentroids(r)` – the same, with your own `math/rand/v2` source for
     reproducible results
+- `Fit` with options (tolerance, restarts, …) that also reports the error, iterations and convergence
 - Pluggable initialization via `InitializeCentroidsFunction`
-- Empty-cluster handling (an empty centroid is moved to the farthest point)
+- Empty-cluster handling (each empty cluster's centroid moves to the point farthest from the centroids in use)
 - Min-max normalization (`NormalizePoints`) to put all dimensions on the `[0, 1]` scale
 - Quality metrics: Sum of Squared Errors (`CalculateSSE`) and Mean Squared Error (`CalculateMSE`)
 - Input validation (`ValidatePoints`) with sentinel errors usable with `errors.Is`
@@ -97,7 +98,8 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 |---|---|
 | `type Point []float64` | A point in n-dimensional space. |
 | `type InitializeCentroidsFunction func(points []Point, k int) []Point` | Strategy used by `KMeans` to choose the starting centroids. Must return exactly `k` finite centroids of the points' dimension. |
-| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and no cluster empty. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
+| `KMeans(points []Point, k, iterations int, init InitializeCentroidsFunction) ([]Point, []int, error)` | Validates the input, then runs k-means for at most `iterations` centroid updates, stopping early once an update leaves every assignment unchanged and relocates no empty cluster. Returns the centroids and, for every input point, the index of its nearest returned centroid, or an error (see below). `iterations = 0` returns the initial centroids with nearest assignments. |
+| `Fit(points []Point, k int, opts ...Option) (Result, error)` | Same algorithm as `KMeans`, configured with options (see [Fit and its options](#fit-and-its-options)). `Result` holds `Centroids`, `Assignments`, `SSE`, `Iterations` and `Converged`. |
 | `RandomCentroids(points []Point, k int) []Point` | Chooses `k` random points at distinct positions as centroids (values can repeat if the data contains duplicates). Returns `nil` for input that fails `ValidatePoints(points, k)`. |
 | `SmartCentroids(points []Point, k int) []Point` | k-means++ initialization. Returns exactly `k` centroids for valid input; with fewer than `k` distinct points some centroids repeat. Never picks a point identical to a chosen centroid while a different point exists. Returns `nil` for input that fails `ValidatePoints(points, k)`. |
 | `NewRandomCentroids(r *rand.Rand) InitializeCentroidsFunction` | Like `RandomCentroids`, but draws from `r` (`math/rand/v2`): the same seed, points and `k` give the same centroids. `nil` uses the global source. |
@@ -121,14 +123,16 @@ All symbols live in package `kmeans` (`pkg/kmeans`).
 | `ErrInconsistentDimensions` | points have different numbers of dimensions |
 | `ErrInvalidNumericValue` | a coordinate is `NaN` or `±Inf` |
 
-`KMeans` can additionally return:
+`KMeans` and `Fit` can additionally return:
 
 | Error | Condition |
 |---|---|
-| `ErrInvalidIterations` | `iterations < 0` |
+| `ErrInvalidIterations` | the maximum number of iterations is negative |
 | `ErrNilInitializer` | the initializer is `nil` |
 | `ErrNotEnoughDistinctPoints` | the dataset has fewer than `k` distinct points (wrapped with the counts; checked before the initializer runs) |
 | `ErrInvalidInitialCentroids` | the initializer did not return exactly `k` finite centroids of the right dimension (wrapped with details) |
+| `ErrInvalidTolerance` | the tolerance is negative, `NaN` or infinite (`Fit` only) |
+| `ErrInvalidRestarts` | the number of runs is less than 1 (`Fit` only) |
 
 `CalculateSSE` and `CalculateMSE` return (wrapped with details):
 
@@ -144,6 +148,26 @@ if err := kmeans.ValidatePoints(points, k); errors.Is(err, kmeans.ErrNotEnoughPo
 	// handle
 }
 ```
+
+### Fit and its options
+
+```go
+result, err := kmeans.Fit(points, 3,
+	kmeans.WithRestarts(10),    // run 10 times, keep the result with the lowest SSE
+	kmeans.WithTolerance(1e-4), // stop once no centroid moves farther than this
+)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(result.Centroids, result.SSE, result.Converged)
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `WithMaxIterations(n)` | `300` | Maximum number of centroid updates per run. |
+| `WithTolerance(t)` | `0` | Stop once an update moves no centroid farther than `t`. `0` runs until no assignment changes. |
+| `WithInitializer(f)` | `SmartCentroids` | How the starting centroids are chosen. |
+| `WithRestarts(n)` | `1` | Total number of runs, each with new starting centroids; the lowest SSE wins. |
 
 ### Reproducible results
 
@@ -182,11 +206,12 @@ centroids, assignments, err := kmeans.KMeans(points, 2, 100, firstK)
 
 Be aware of the following when using the library in other projects:
 
-- **Invalid input is reported, not panicked on.** `KMeans`, `NormalizePoints`, `CalculateSSE` and `CalculateMSE`
-  return errors. The initializers (`RandomCentroids`, `SmartCentroids` and the `New...` variants) return `nil`
-  when the input fails `ValidatePoints(points, k)`, so call `ValidatePoints` first if you need the reason.
-- **Convergence is exact, not tolerance-based** – `KMeans` stops once an update changes no assignment and leaves
-  no cluster empty, or after `iterations` updates. It does not report how many iterations ran or whether it converged.
+- **Invalid input is reported, not panicked on.** `KMeans`, `Fit`, `NormalizePoints`, `CalculateSSE` and
+  `CalculateMSE` return errors. The initializers (`RandomCentroids`, `SmartCentroids` and the `New...` variants)
+  return `nil` when the input fails `ValidatePoints(points, k)`, so call `ValidatePoints` first if you need the reason.
+- **`KMeans` converges exactly, not by tolerance.** It stops once an update changes no assignment and relocates no
+  empty cluster, or after `iterations` updates. Use `Fit` for a tolerance, and to see how many iterations ran and
+  whether they converged.
 - **`k` must not exceed the number of distinct points.** `KMeans` returns `ErrNotEnoughDistinctPoints` otherwise;
   `SmartCentroids` called directly then repeats centroids to return `k`.
 - **Random source** – `RandomCentroids` and `SmartCentroids` use the global `math/rand/v2` source; use
