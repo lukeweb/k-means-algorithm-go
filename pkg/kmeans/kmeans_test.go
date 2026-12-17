@@ -275,6 +275,16 @@ func (s *KmeansSuite) TestKMeansMaxFloatValuesDoNotPanic() {
 	s.NoError(err, "±MaxFloat64 are valid finite values")
 }
 
+func (s *KmeansSuite) TestKMeansReturnsFiniteCentroidsWhenSumOfPointsOverflows() {
+	points := []Point{{math.MaxFloat64}, {math.MaxFloat64 / 2}}
+
+	centroids, _, err := KMeans(points, 1, 1, fixedCentroids(Point{0}))
+	s.Require().NoError(err)
+
+	s.Require().Len(centroids, 1)
+	s.InDelta(0.75, centroids[0][0]/math.MaxFloat64, 1e-9)
+}
+
 func (s *KmeansSuite) TestKMeansConvergedResultIsStableWithMoreIterations() {
 	points := twoBlobs()
 	initializer := fixedCentroids(Point{0, 0}, Point{10, 10})

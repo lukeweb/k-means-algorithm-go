@@ -58,27 +58,6 @@ func distanceSquaredSameDim(p, q Point) float64 {
 	return sum
 }
 
-// mean computes the centroid (average point) of a group of points.
-// Each coordinate of the centroid is the average of the corresponding coordinates of the points.
-func mean(points []Point) Point {
-	n := len(points[0]) // Number of dimensions
-	mean := make(Point, n)
-
-	// Sum all points dimension-wise
-	for _, p := range points {
-		for i := 0; i < n; i++ {
-			mean[i] += p[i]
-		}
-	}
-
-	// Divide by number of points to get the average
-	for i := 0; i < n; i++ {
-		mean[i] /= float64(len(points))
-	}
-
-	return mean
-}
-
 // findMin finds the minimum value for each coordinate (column) of the point set.
 // For 2D points: returns min separately for X and Y.
 // For n-dimensional points: returns min per axis.

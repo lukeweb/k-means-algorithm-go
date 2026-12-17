@@ -1,6 +1,8 @@
 package kmeans
 
 import (
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -128,14 +130,61 @@ func TestDistanceSquaredReturnsErrorOnMismatchedDimensions(t *testing.T) {
 	}
 }
 
-func TestMeanCalculation(t *testing.T) {
+func TestClusterMeansUpdate(t *testing.T) {
 	for _, testCase := range meanTestsCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			actual := mean(testCase.points)
-			assert.Equal(t, len(testCase.expected), len(actual))
+			dimensions := len(testCase.expected)
+			centroids := []Point{make(Point, dimensions)}
 
-			for i := range testCase.expected {
-				assert.InDelta(t, testCase.expected[i], actual[i], 1e-9)
+			empty := newClusterMeans(1, dimensions).update(testCase.points, centroids, make([]int, len(testCase.points)))
+
+			assert.Empty(t, empty)
+			assert.InDeltaSlice(t, testCase.expected, centroids[0], 1e-9)
+		})
+	}
+}
+
+func TestClusterMeansUpdateKeepsClustersApartAcrossCalls(t *testing.T) {
+	points := []Point{{0}, {2}, {10}, {20}}
+	centroids := []Point{{-1}, {-2}, {-3}}
+	means := newClusterMeans(3, 1)
+
+	assert.Equal(t, []int{1}, means.update(points, centroids, []int{0, 0, 2, 2}))
+	assert.Equal(t, []Point{{1}, {-2}, {15}}, centroids, "the empty cluster keeps its centroid")
+
+	assert.Equal(t, []int{2}, means.update(points, centroids, []int{0, 1, 1, 1}))
+	assert.InDelta(t, 0, centroids[0][0], 1e-9, "nothing is carried over from the first call")
+	assert.InDelta(t, 32.0/3, centroids[1][0], 1e-9)
+	assert.Equal(t, Point{15}, centroids[2])
+}
+
+func TestClusterMeansUpdateStaysFiniteWhenSumsOverflow(t *testing.T) {
+	const largest = math.MaxFloat64
+
+	testCases := []struct {
+		name     string
+		points   []Point
+		expected Point // divided by largest
+	}{
+		{"positive", []Point{{largest, 1}, {largest / 2, 3}}, Point{0.75, 0}},
+		{"negative", []Point{{-largest}, {-largest / 2}}, Point{-0.75}},
+		{"mixed signs", []Point{{largest}, {largest}, {-largest}, {-largest}}, Point{0}},
+		{"rounding past the largest value", []Point{{largest}, {largest}, {largest}, {largest}, {largest}}, Point{1}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			// The last point belongs to another cluster and must not affect the mean.
+			points := append(slices.Clone(testCase.points), make(Point, len(testCase.expected)))
+			assignments := make([]int, len(points))
+			assignments[len(points)-1] = 1
+			centroids := []Point{make(Point, len(testCase.expected)), make(Point, len(testCase.expected))}
+
+			newClusterMeans(2, len(testCase.expected)).update(points, centroids, assignments)
+
+			assert.True(t, allFinite(centroids[0]), "%v", centroids[0])
+			for d, expected := range testCase.expected {
+				assert.InDelta(t, expected, centroids[0][d]/largest, 1e-9)
 			}
 		})
 	}

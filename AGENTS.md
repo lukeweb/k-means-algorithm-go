@@ -17,12 +17,12 @@ public API stability, correctness, documentation and tests matter more than feat
 
 | File | Contents |
 |---|---|
-| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `relocateEmptyCentroids` |
+| `pkg/kmeans/kmeans.go` | `Point`, `InitializeCentroidsFunction`, `KMeans`, `assignPoints`, `findClosestIndex`, `clusterMeans`, `relocateEmptyCentroids` |
 | `pkg/kmeans/initializers.go` | `RandomCentroids`, `SmartCentroids` (k-means++), `NewRandomCentroids`, `NewSmartCentroids` (seeded), `randSource`, `sameDimensions` |
 | `pkg/kmeans/normalizers.go` | `NormalizePoints` (min-max to `[0,1]`) |
 | `pkg/kmeans/calculate_error.go` | `CalculateSSE`, `CalculateMSE` |
 | `pkg/kmeans/validator.go` | `ValidatePoints`, `validateInitialCentroids`, `countDistinctPoints`, `allFinite` + sentinel `Err*` variables |
-| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `mean`, `findMin`, `findMax` (unexported helpers) |
+| `pkg/kmeans/math_utils.go` | `clonePoint`, `clonePoints`, `distanceSquared`, `distanceSquaredSameDim`, `findMin`, `findMax` (unexported helpers) |
 | `.golangci.yaml` | golangci-lint config (**v2 format**, CI pins golangci-lint v2.14.0) |
 | `.github/workflows/kmeans-sci.yaml` | CI: `lint` job (`go mod verify`, `go mod tidy -diff`, golangci-lint) and `tests` job (`go test -race -coverprofile ./...`) |
 
@@ -35,7 +35,7 @@ public API stability, correctness, documentation and tests matter more than feat
 2. Assign each point to the nearest centroid (`assignPoints` → `findClosestIndex`, squared Euclidean distance,
    ties → lowest index).
 3. Repeat at most `iterations` times:
-   - recompute each centroid as the mean of its points, then move each empty cluster's centroid to the point
+   - recompute each centroid as the mean of its points (`clusterMeans`, finite even if the sum overflows), then move each empty cluster's centroid to the point
      farthest from its nearest centroid in use, so no two end up in the same place (`relocateEmptyCentroids`);
    - reassign all points; stop early if no assignment changed and no centroid was relocated (fixed point).
 4. Return `(centroids, assignments, nil)`; every assignment is the nearest returned centroid.
@@ -81,7 +81,7 @@ golangci-lint run ./...   # requires golangci-lint v2.x; also lints *_test.go
 - `KMeans` rejects datasets with fewer than `k` distinct points (`ErrNotEnoughDistinctPoints`, via
   `countDistinctPoints`) before calling the initializer. `SmartCentroids` called directly on such data returns `k`
   centroids with repeats.
-- When called directly, `RandomCentroids` panics if `k > len(points)`; `mean`, `findMin`, `findMax` (and so
+- When called directly, `RandomCentroids` panics if `k > len(points)`; `findMin`, `findMax` (and so
   `NormalizePoints`) panic on empty input.
 - Randomness uses `math/rand/v2` only (never `math/rand`). `RandomCentroids`/`SmartCentroids` use the global
   source; `NewRandomCentroids`/`NewSmartCentroids` use the caller's `*rand.Rand` (nil → global). Both paths share

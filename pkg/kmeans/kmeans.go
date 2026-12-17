@@ -2,6 +2,7 @@ package kmeans
 
 import (
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -70,21 +71,10 @@ func KMeans(
 	assignments := make([]int, len(points))
 	assignPoints(points, centroids, assignments)
 
-	for iter := 0; iter < iterations; iter++ {
-		clusters := make([][]Point, k)
-		for i, point := range points {
-			clusters[assignments[i]] = append(clusters[assignments[i]], point)
-		}
+	means := newClusterMeans(k, len(points[0]))
 
-		// Update centroids by calculating the mean of assigned points
-		var empty []int
-		for j := range centroids {
-			if len(clusters[j]) > 0 {
-				centroids[j] = mean(clusters[j])
-			} else {
-				empty = append(empty, j)
-			}
-		}
+	for iter := 0; iter < iterations; iter++ {
+		empty := means.update(points, centroids, assignments)
 		relocated := relocateEmptyCentroids(points, centroids, empty)
 
 		// Reassign after every update, so the returned assignments always match the returned centroids.
@@ -138,6 +128,73 @@ func findClosestIndex(point Point, centroids []Point) int {
 	}
 
 	return closestIndex
+}
+
+// clusterMeans computes cluster means. Its buffers are reused between updates.
+type clusterMeans struct {
+	sums   []Point
+	counts []int
+}
+
+func newClusterMeans(k, dimensions int) *clusterMeans {
+	sums := make([]Point, k)
+	for j := range sums {
+		sums[j] = make(Point, dimensions)
+	}
+
+	return &clusterMeans{sums: sums, counts: make([]int, k)}
+}
+
+// update overwrites every centroid with the mean of the points assigned to it and returns the indexes of
+// the clusters without points, whose centroids it leaves unchanged. The means of finite points are finite.
+func (m *clusterMeans) update(points, centroids []Point, assignments []int) (empty []int) {
+	for j := range m.sums {
+		clear(m.sums[j])
+	}
+	clear(m.counts)
+
+	for i, point := range points {
+		sum := m.sums[assignments[i]]
+		for d, val := range point {
+			sum[d] += val
+		}
+		m.counts[assignments[i]]++
+	}
+
+	for j, centroid := range centroids {
+		if m.counts[j] == 0 {
+			empty = append(empty, j)
+			continue
+		}
+
+		for d := range centroid {
+			centroid[d] = m.sums[j][d] / float64(m.counts[j])
+		}
+
+		if !allFinite(centroid) {
+			scaledMean(centroid, points, assignments, j, m.counts[j])
+		}
+	}
+
+	return empty
+}
+
+// scaledMean sets centroid to the mean of the count points assigned to cluster. It divides before adding, so
+// unlike the plain sum it cannot overflow; it is slower and only needed when the sum did overflow.
+func scaledMean(centroid Point, points []Point, assignments []int, cluster, count int) {
+	clear(centroid)
+
+	for i, point := range points {
+		if assignments[i] != cluster {
+			continue
+		}
+
+		for d, val := range point {
+			// Rounding can still push the sum just past the largest float, hence the clamp.
+			sum := centroid[d] + val/float64(count)
+			centroid[d] = max(-math.MaxFloat64, min(math.MaxFloat64, sum))
+		}
+	}
 }
 
 // relocateEmptyCentroids moves the centroids of empty clusters onto data points and reports whether
