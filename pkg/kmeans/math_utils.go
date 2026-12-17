@@ -49,7 +49,7 @@ func distanceSquared(p, q Point) (float64, error) {
 // distanceSquaredSameDim is distanceSquared without the dimension check, for hot loops over data whose
 // dimensions were already validated (KMeans, SmartCentroids). p and q must have the same length.
 func distanceSquaredSameDim(p, q Point) float64 {
-	var sum float64 = 0
+	var sum float64
 	for i := range p {
 		diff := p[i] - q[i]
 		sum += diff * diff
@@ -103,7 +103,7 @@ func findMax(points []Point) Point {
 	maxValue := make(Point, len(points[0]))
 	copy(maxValue, points[0]) // initialize with the first point
 
-	for _, point := range points {
+	for _, point := range points[1:] {
 		for j, p := range point {
 			if maxValue[j] < p {
 				maxValue[j] = p
