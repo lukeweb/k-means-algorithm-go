@@ -7,7 +7,8 @@ clustering algorithm in Go. It groups n-dimensional points into `k` clusters usi
 
 - Clustering of 1D, 2D, 3D … n-dimensional points (`kmeans.Point` is a `[]float64`)
 - Two centroid initializers:
-  - `RandomCentroids` – picks `k` distinct random points from the dataset
+  - `RandomCentroids` – picks `k` random points at distinct positions in the dataset (values repeat if the data
+    contains duplicates)
   - `SmartCentroids` – [k-means++](https://en.wikipedia.org/wiki/K-means%2B%2B) seeding (spreads initial centroids)
   - `NewRandomCentroids(r)` / `NewSmartCentroids(r)` – the same, with your own `math/rand/v2` source for
     reproducible results
@@ -19,7 +20,7 @@ clustering algorithm in Go. It groups n-dimensional points into `k` clusters usi
 
 ## Requirements
 
-- Go **1.24** or newer
+- Go **1.24.2** or newer
 
 ## Installation
 
@@ -200,14 +201,20 @@ Be aware of the following when using the library in other projects:
 k-means-algorithm-go/
 ├── .github/workflows/kmeans-sci.yaml  # CI: lint + tests
 ├── .golangci.yaml                     # golangci-lint configuration (v2 format)
+├── AGENTS.md                          # guidance for AI coding agents and contributors
+├── CHANGELOG.md                       # release notes
+├── CLAUDE.md                          # Claude-specific notes (imports AGENTS.md)
+├── LICENSE                            # MIT License
 ├── pkg/
 │   └── kmeans/
+│       ├── doc.go               # package documentation
+│       ├── fit.go               # Fit, Result and options
 │       ├── kmeans.go            # KMeans, closest-centroid search, empty-cluster handling
 │       ├── initializers.go      # RandomCentroids, SmartCentroids (k-means++), seeded constructors
 │       ├── normalizers.go       # NormalizePoints (min-max)
 │       ├── calculate_error.go   # CalculateSSE, CalculateMSE
 │       ├── validator.go         # ValidatePoints + sentinel errors
-│       ├── math_utils.go        # distanceSquared, mean, findMin, findMax
+│       ├── math_utils.go        # unexported helpers: cloning, squared distance, min/max per axis
 │       └── *_test.go            # unit tests (testify)
 ├── go.mod
 └── README.md
