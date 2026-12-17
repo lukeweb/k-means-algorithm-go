@@ -7,13 +7,13 @@ import (
 	"math"
 )
 
-// Sentinel errors returned by ValidatePoints, KMeans, CalculateSSE and CalculateMSE. Use errors.Is to
+// Sentinel errors returned by ValidatePoints, NormalizePoints, KMeans, CalculateSSE and CalculateMSE. Use errors.Is to
 // check for them; they may be wrapped with details.
 var (
 	// ErrNoPoints is returned when the dataset is empty.
 	ErrNoPoints = errors.New("no points provided")
-	// ErrNegativeNumberOfClusters is returned when k <= 0.
-	ErrNegativeNumberOfClusters = errors.New("number of clusters must be positive")
+	// ErrInvalidNumberOfClusters is returned when k <= 0.
+	ErrInvalidNumberOfClusters = errors.New("number of clusters must be positive")
 	// ErrNotEnoughPoints is returned when the dataset has fewer points than k.
 	ErrNotEnoughPoints = errors.New("not enough points for clusters")
 	// ErrInvalidNumberOfDimensions is returned when the points have zero dimensions.
@@ -21,8 +21,8 @@ var (
 	// ErrInconsistentDimensions is returned when the points do not all have the same number of dimensions,
 	// or by CalculateSSE when a point and its assigned centroid have different dimensions.
 	ErrInconsistentDimensions = errors.New("points must all have the same number of dimensions")
-	// ErrInvalidNumericValue is returned when a coordinate is NaN or ±Inf (by ValidatePoints, CalculateSSE
-	// and CalculateMSE).
+	// ErrInvalidNumericValue is returned when a coordinate is NaN or ±Inf (by ValidatePoints, NormalizePoints,
+	// CalculateSSE and CalculateMSE).
 	ErrInvalidNumericValue = errors.New("points contain invalid numeric values (NaN or Inf)")
 	// ErrInvalidAssignments is returned by CalculateSSE and CalculateMSE when assignments does not have
 	// exactly one entry per point, or an entry is not a valid centroid index.
@@ -42,7 +42,7 @@ var (
 // ValidatePoints checks that points can be clustered into k clusters.
 //
 // The checks run in this order and the first failure is returned:
-// ErrNoPoints, ErrNegativeNumberOfClusters (k <= 0), ErrNotEnoughPoints (len(points) < k),
+// ErrNoPoints, ErrInvalidNumberOfClusters (k <= 0), ErrNotEnoughPoints (len(points) < k),
 // ErrInvalidNumberOfDimensions, ErrInconsistentDimensions, ErrInvalidNumericValue.
 // It returns nil when the input is valid. KMeans calls it automatically.
 func ValidatePoints(points []Point, k int) error {
@@ -51,11 +51,22 @@ func ValidatePoints(points []Point, k int) error {
 	}
 
 	if k <= 0 {
-		return ErrNegativeNumberOfClusters
+		return ErrInvalidNumberOfClusters
 	}
 
 	if len(points) < k {
 		return ErrNotEnoughPoints
+	}
+
+	return validateShape(points)
+}
+
+// validateShape checks the part of ValidatePoints that does not depend on k: the dataset is not empty,
+// the points have at least one dimension, all the same, and only finite coordinates.
+// ValidatePoints and NormalizePoints share it so their errors stay in the same order.
+func validateShape(points []Point) error {
+	if len(points) == 0 {
+		return ErrNoPoints
 	}
 
 	dim := len(points[0])

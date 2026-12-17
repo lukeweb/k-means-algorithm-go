@@ -23,6 +23,7 @@ linters:
     - mnd
     - nestif
     - prealloc
+    - revive
     - staticcheck
     - unconvert
     - whitespace
@@ -96,21 +97,21 @@ linters:
       simple: true
       range-loops: true
       for-loops: false
+    revive:
+      enable-all-rules: false
+      rules:
+        - name: exported
     staticcheck:
       checks:
         - all
         - -ST1000
         - -ST1003
         - -ST1016
-        - -ST1020
-        - -ST1021
-        - -ST1022
     testpackage:
       skip-regexp: (export|internal)_test\.go
   exclusions:
     generated: lax
     presets:
-      - comments
       - common-false-positives
       - legacy
       - std-error-handling

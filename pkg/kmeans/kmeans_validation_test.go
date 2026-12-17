@@ -60,8 +60,8 @@ func (s *KMeansValidationSuite) TestInvalidPointsReturnValidationErrors() {
 	}{
 		{"nil points", nil, 1, kmeans.ErrNoPoints},
 		{"empty points", []kmeans.Point{}, 1, kmeans.ErrNoPoints},
-		{"k = 0", validPoints(), 0, kmeans.ErrNegativeNumberOfClusters},
-		{"negative k", validPoints(), -1, kmeans.ErrNegativeNumberOfClusters},
+		{"k = 0", validPoints(), 0, kmeans.ErrInvalidNumberOfClusters},
+		{"negative k", validPoints(), -1, kmeans.ErrInvalidNumberOfClusters},
 		{"k > len(points)", []kmeans.Point{{1, 1}}, 2, kmeans.ErrNotEnoughPoints},
 		{"zero dimensions", []kmeans.Point{{}, {}}, 1, kmeans.ErrInvalidNumberOfDimensions},
 		{"ragged points", []kmeans.Point{{1, 1}, {1}}, 1, kmeans.ErrInconsistentDimensions},

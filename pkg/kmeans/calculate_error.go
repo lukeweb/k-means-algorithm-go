@@ -55,13 +55,13 @@ func CalculateSSE(points, centroids []Point, assignments []int) (float64, error)
 // and its assigned cluster centroid.
 //
 // Mathematics:
-// SSE = Σ ||x_i - μ_c_i||²   (Sum of Squared Errors for all points)
-// MSE = SSE / n              (Mean Squared Error, where n is the number of points)
+// SSE = Σ ||x_i - c_{a_i}||²   (Sum of Squared Errors for all points)
+// MSE = SSE / n                (Mean Squared Error, where n is the number of points)
 //
 // Arguments:
 //   - points: the original dataset (slice of points, each a float64 vector)
-//   - assignments: a slice where each index corresponds to the cluster ID assigned to the point
 //   - centroids: current centroid positions for each cluster
+//   - assignments: index of the centroid assigned to each point (a_i)
 //
 // Returns:
 //   - Mean Squared Error (float64)
